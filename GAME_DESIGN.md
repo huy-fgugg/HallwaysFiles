@@ -72,8 +72,8 @@ Lumens collected in a run are banked when it ends (death or Door 100), multiplie
 ## Cutscenes
 Data-driven RON timelines in `assets/cutscenes/<id>/cutscene.ron`: camera shots (absolute or player-eye), subtitles, fades, light moods, sounds and entity/elevator commands. Each folder has a music slot. Skippable by holding Space; skipping applies all state changes (gate opens, entity risen) so the world stays consistent.
 
-## Multiplayer (online rooms)
-Up to 4 players. The host creates a room and gets a 5-letter code (no 0/O or 1/I); others join with it. Everyone generates the same floor from the host's seed. The lift lobby waits until the room is full (then counts down 15 s) or the host starts. Shared: positions, poses, held items, flashlight beams, gestures and opened doors. Each player meets entities on their own machine. If the host leaves, the next player becomes host. The relay server holds no game logic and stores nothing.
+## Single-player
+HALLWAYS is single-player (online rooms were removed in 1.3.0). You start in the boarding hall behind the lift; step in and it goes down after a short countdown, or at once with Enter / gamepad A.
 
 ## Accessibility
 Subtitles on by default, including in cutscenes. Spooky intensity scales shake, cue loudness and distortion. The loud-sound limiter caps stingers. Reduce Flashing replaces strobes with slow dims and disables head-bob and title flicker. Full keyboard/controller menu navigation with visible focus.

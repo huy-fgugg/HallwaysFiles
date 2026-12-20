@@ -1,15 +1,7 @@
 //! Admin panel (F8 in a run, or Pause → Admin Panel). Locked behind a code.
-//! Once unlocked for the session it can:
-//! * spawn items for yourself;
-//! * kill, revive, jumpscare, bring to you, or give Lumens
-//!   to any player in the room (and, as the room's host, remove them);
-//! * send an announcement to everyone in the room;
-//! * with the server's admin key: list every room on the server, send an
-//!   announcement to all of them, close a room or remove a player from one.
-//!
-//! The in-room code ships inside the game, so it's a party tool, not real
-//! security. The server tools are protected by the key on the server
-//! (`HALLWAYS_ADMIN_KEY`), which never ships in the game.
+//! Once unlocked for the session it can spawn items for you, and kill,
+//! revive, jumpscare or give you Lumens. The code ships inside the game, so
+//! it's a party tool, not real security.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -18,7 +10,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio::{PlaySfx, Sfx};
 use crate::items::{Inventory, ItemKind};
-use crate::net::{NetSession, PeerEvent, PeerMsg, SendPeer};
 use crate::run::{CameraShake, RunState, Subtitle};
 use crate::state::{AppState, Overlay, Screen};
 use crate::theme::UiTheme;
@@ -32,20 +23,8 @@ pub enum AdminAction {
     Kill,
     Revive,
     Jumpscare,
-    /// Teleport them to the admin.
-    Bring,
     /// +50 Lumens.
     GiveLumens,
-}
-
-/// Results from the server's admin tools.
-#[derive(Resource, Debug, Default)]
-struct ServerTools {
-    rooms: Vec<crate::net::proto::RoomSummary>,
-    status: String,
-    /// The fields' text, kept when the panel is rebuilt.
-    key: String,
-    announcement: String,
 }
 
 /// Unlocked for the rest of the session once the right code is entered.
@@ -56,9 +35,6 @@ pub struct AdminUnlocked(pub bool);
 #[derive(Message, Debug, Clone)]
 pub struct AdminEffect {
     pub action: AdminAction,
-    pub by: String,
-    /// The admin's player id (for Bring), if they're another player.
-    pub from: Option<u8>,
 }
 
 /// Seconds left on the jumpscare overlay.
@@ -80,7 +56,6 @@ impl Plugin for AdminPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AdminUnlocked>()
             .init_resource::<Jumpscare>()
-            .init_resource::<ServerTools>()
             .add_message::<AdminEffect>()
             .add_systems(OnEnter(Screen::Admin), spawn_panel)
             .add_systems(OnEnter(AppState::Playing), spawn_scare_overlay)
@@ -88,8 +63,7 @@ impl Plugin for AdminPlugin {
                 Update,
                 (
                     open_panel.run_if(in_state(Screen::Hud)),
-                    (submit_code, panel_actions, server_replies, close_on_escape).chain().run_if(in_state(Screen::Admin)),
-                    receive_admin,
+                    (submit_code, panel_actions, close_on_escape).chain().run_if(in_state(Screen::Admin)),
                     apply_effects,
                     animate_scare,
                 )
@@ -111,24 +85,12 @@ fn close_on_escape(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<O
     }
 }
 
-/// (id, name) of everyone the panel can target; id 0 = you when offline.
-fn targets(session: &NetSession, me: &str) -> Vec<(u8, String)> {
-    let me = crate::profile::clean_name(me);
-    if !session.online() {
-        return vec![(0, format!("{me} (you)"))];
-    }
-    let mut v: Vec<(u8, String)> =
-        session.players.iter().map(|p| (p.id, if p.id == session.my_id { format!("{} (you)", p.name) } else { p.name.clone() })).collect();
-    v.sort_by_key(|(id, _)| *id);
-    v
-}
-
 /// Root of the admin panel (rebuilt in place when it unlocks).
 #[derive(Component)]
 struct AdminRoot;
 
-fn spawn_panel(mut commands: Commands, theme: Res<UiTheme>, unlocked: Res<AdminUnlocked>, session: Res<NetSession>, profile: Res<crate::profile::Profile>, tools: Res<ServerTools>) {
-    build_panel(&mut commands, &theme, unlocked.0, &session, &profile.name, &tools);
+fn spawn_panel(mut commands: Commands, theme: Res<UiTheme>, unlocked: Res<AdminUnlocked>) {
+    build_panel(&mut commands, &theme, unlocked.0);
 }
 
 /// A compact panel button.
@@ -142,7 +104,7 @@ fn small_btn(row: &mut ChildSpawnerCommands, t: &UiTheme, label: &str, action: M
     });
 }
 
-fn build_panel(commands: &mut Commands, theme: &UiTheme, unlocked: bool, session: &NetSession, me: &str, tools: &ServerTools) {
+fn build_panel(commands: &mut Commands, theme: &UiTheme, unlocked: bool) {
     let t = theme.clone();
     commands
         .spawn((t.screen_root(false), GlobalZIndex(30), DespawnOnExit(Screen::Admin), AdminRoot, Name::new("Admin panel")))
@@ -188,54 +150,12 @@ fn build_panel(commands: &mut Commands, theme: &UiTheme, unlocked: bool, session
                         }
                     });
                 }
-                p.spawn((Text::new("PLAYERS"), t.font(true, t.size_small), TextColor(t.interact), Node { margin: UiRect::top(px(10)), ..default() }));
-                let host = session.online() && session.my_id == session.host_id;
-                for (row_i, (id, name)) in targets(session, me).into_iter().enumerate() {
-                    let base = 20 + row_i as i32 * 10;
-                    let them = session.online() && id != session.my_id;
-                    p.spawn((Text::new(name), t.font(true, t.size_small), TextColor(t.text), Node { margin: UiRect::top(px(4)), ..default() }));
-                    p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
-                        for (j, (label, action)) in [("Kill", AdminAction::Kill), ("Revive", AdminAction::Revive), ("Scare", AdminAction::Jumpscare), ("+50 Lumens", AdminAction::GiveLumens)].into_iter().enumerate() {
-                            small_btn(row, &t, label, MenuAction::Admin(id, action), base + j as i32, if j == 3 { 150.0 } else { 110.0 });
-                        }
-                    });
-                    if them {
-                        p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
-                            small_btn(row, &t, "Bring", MenuAction::Admin(id, AdminAction::Bring), base + 4, 110.0);
-                            if host {
-                                small_btn(row, &t, "Kick", MenuAction::AdminKick(id), base + 7, 100.0);
-                            }
-                        });
-                    }
-                }
-                // ---- Announcement ----
-                p.spawn((Text::new("ANNOUNCEMENT"), t.font(true, t.size_small), TextColor(t.interact), Node { margin: UiRect::top(px(10)), ..default() }));
-                let f = field_row(p, &t, FieldKind::Announcement, &tools.announcement, 80);
-                let _ = f;
+                p.spawn((Text::new("YOU"), t.font(true, t.size_small), TextColor(t.interact), Node { margin: UiRect::top(px(10)), ..default() }));
                 p.spawn(Node { column_gap: px(6), ..default() }).with_children(|row| {
-                    small_btn(row, &t, "To this room", MenuAction::AdminAnnounce, 81, 200.0);
-                    small_btn(row, &t, "To every room", MenuAction::AdminServerAnnounce, 82, 200.0);
+                    for (j, (label, action)) in [("Kill", AdminAction::Kill), ("Revive", AdminAction::Revive), ("Scare", AdminAction::Jumpscare), ("+50 Lumens", AdminAction::GiveLumens)].into_iter().enumerate() {
+                        small_btn(row, &t, label, MenuAction::Admin(0, action), 20 + j as i32, if j == 3 { 150.0 } else { 110.0 });
+                    }
                 });
-                // ---- Server tools ----
-                p.spawn((Text::new("SERVER (needs the server's admin key)"), t.font(true, t.size_small), TextColor(t.interact), Node { margin: UiRect::top(px(10)), ..default() }));
-                field_row(p, &t, FieldKind::ServerKey, &tools.key, 83);
-                small_btn(p, &t, "List rooms", MenuAction::AdminServerRooms, 84, 200.0);
-                for (ri, room) in tools.rooms.iter().take(8).enumerate() {
-                    let base = 120 + ri as i32 * 10;
-                    p.spawn(Node { column_gap: px(8), align_items: AlignItems::Center, ..default() }).with_children(|row| {
-                        let state = if room.started { "playing" } else { "in the lift" };
-                        row.spawn((Text::new(format!("{}  -  {} player(s), {state}, {} min", room.code, room.players.len(), room.age / 60)), t.font(true, t.size_small), TextColor(t.text), Node { width: px(330), ..default() }));
-                        small_btn(row, &t, "Close room", MenuAction::AdminServerClose(ri as u8), base, 150.0);
-                    });
-                    p.spawn(Node { column_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }).with_children(|row| {
-                        for (pi, pl) in room.players.iter().take(4).enumerate() {
-                            small_btn(row, &t, &format!("Kick {}", pl.name), MenuAction::AdminServerKick(ri as u8, pl.id), base + 1 + pi as i32, 150.0);
-                        }
-                    });
-                }
-                if !tools.status.is_empty() {
-                    p.spawn((Text::new(tools.status.clone()), t.font(false, t.size_small), TextColor(t.text_dim)));
-                }
                 p.spawn((Text::new(""), t.font(false, t.size_small), TextColor(t.text_dim), AdminMessage));
             });
         });
@@ -277,20 +197,8 @@ fn panel_actions(
     mut msg: Query<&mut Text, With<AdminMessage>>,
     mut inv: ResMut<Inventory>,
     cfg: Res<crate::data::ItemConfig>,
-    session: Res<NetSession>,
-    profile: Res<crate::profile::Profile>,
-    mut out: MessageWriter<SendPeer>,
     mut effects: MessageWriter<AdminEffect>,
-    (mut tools, mut net, mut notice): (ResMut<ServerTools>, MessageWriter<crate::net::NetRequest>, ResMut<crate::net::NetNotice>),
 ) {
-    // Remember what's typed in the boxes (the panel is rebuilt with replies).
-    for f in &fields {
-        match f.kind {
-            FieldKind::ServerKey => tools.key = f.value.clone(),
-            FieldKind::Announcement => tools.announcement = f.value.clone(),
-            _ => {}
-        }
-    }
     let mut say = |s: String| {
         for mut t in &mut msg {
             t.0 = s.clone();
@@ -307,7 +215,7 @@ fn panel_actions(
                     for e in &roots {
                         commands.entity(e).try_despawn();
                     }
-                    build_panel(&mut commands, &theme, true, &session, &profile.name, &tools);
+                    build_panel(&mut commands, &theme, true);
                 } else {
                     say("Wrong code.".into());
                 }
@@ -316,106 +224,18 @@ fn panel_actions(
                 let _ = inv.add(k, &cfg);
                 say(format!("Spawned: {}.", item_label(k)));
             }
-            MenuAction::Admin(target, action) if unlocked.0 => {
-                let me = !session.online() || target == session.my_id;
-                if me {
-                    effects.write(AdminEffect { action, by: "You".into(), from: None });
-                } else {
-                    out.write(SendPeer(PeerMsg::Admin { target, action }));
-                }
-                let who = if me { "yourself".to_string() } else { session.name_of(target) };
+            MenuAction::Admin(_, action) if unlocked.0 => {
+                effects.write(AdminEffect { action });
                 say(match action {
-                    AdminAction::Kill => format!("Killed {who}."),
-                    AdminAction::Revive => format!("Revived {who}."),
-                    AdminAction::Jumpscare => format!("Jumpscared {who}."),
-                    AdminAction::Bring => format!("Brought {who} to you."),
-                    AdminAction::GiveLumens => format!("Gave {who} 50 Lumens."),
+                    AdminAction::Kill => "Killed yourself.".into(),
+                    AdminAction::Revive => "Revived yourself.".into(),
+                    AdminAction::Jumpscare => "Jumpscared yourself.".into(),
+                    AdminAction::GiveLumens => "Gave yourself 50 Lumens.".into(),
                 });
-                // Close the panel when targeting yourself so you can see it happen.
-                if me {
-                    next.set(Overlay::None);
-                }
-                let _ = &profile;
-            }
-            MenuAction::AdminKick(id) if unlocked.0 => {
-                net.write(crate::net::NetRequest::Kick { id, reason: String::new() });
-                say(format!("Removing {}...", session.name_of(id)));
-            }
-            MenuAction::AdminAnnounce if unlocked.0 => {
-                let text = crate::notice::clean(&tools.announcement);
-                if text.is_empty() {
-                    say("Type a message first.".into());
-                } else {
-                    if session.online() {
-                        out.write(SendPeer(PeerMsg::Announce { text: text.clone() }));
-                    }
-                    notice.show(format!("ANNOUNCEMENT:  {text}"), Some(8.0), false);
-                    say("Announced to the room.".into());
-                }
-            }
-            MenuAction::AdminServerRooms if unlocked.0 => {
-                net.write(crate::net::NetRequest::Admin { key: tools.key.clone(), cmd: crate::net::proto::AdminCmd::Rooms });
-                say("Asking the server...".into());
-            }
-            MenuAction::AdminServerAnnounce if unlocked.0 => {
-                net.write(crate::net::NetRequest::Admin { key: tools.key.clone(), cmd: crate::net::proto::AdminCmd::Announce { text: tools.announcement.clone(), code: None } });
-                say("Sending to every room...".into());
-            }
-            MenuAction::AdminServerClose(i) if unlocked.0 => {
-                if let Some(r) = tools.rooms.get(i as usize) {
-                    net.write(crate::net::NetRequest::Admin { key: tools.key.clone(), cmd: crate::net::proto::AdminCmd::CloseRoom { code: r.code.clone(), reason: String::new() } });
-                    net.write(crate::net::NetRequest::Admin { key: tools.key.clone(), cmd: crate::net::proto::AdminCmd::Rooms });
-                }
-            }
-            MenuAction::AdminServerKick(i, id) if unlocked.0 => {
-                if let Some(r) = tools.rooms.get(i as usize) {
-                    net.write(crate::net::NetRequest::Admin { key: tools.key.clone(), cmd: crate::net::proto::AdminCmd::KickPlayer { code: r.code.clone(), id, reason: String::new() } });
-                    net.write(crate::net::NetRequest::Admin { key: tools.key.clone(), cmd: crate::net::proto::AdminCmd::Rooms });
-                }
+                // Close the panel so you can see it happen.
+                next.set(Overlay::None);
             }
             _ => {}
-        }
-    }
-}
-
-/// Server tools' answers: rebuild the panel to show them.
-#[allow(clippy::too_many_arguments)]
-fn server_replies(
-    mut commands: Commands,
-    theme: Res<UiTheme>,
-    mut replies: MessageReader<crate::net::AdminReply>,
-    mut tools: ResMut<ServerTools>,
-    unlocked: Res<AdminUnlocked>,
-    session: Res<NetSession>,
-    profile: Res<crate::profile::Profile>,
-    roots: Query<Entity, With<AdminRoot>>,
-) {
-    let mut changed = false;
-    for r in replies.read() {
-        match r {
-            crate::net::AdminReply::Rooms(rooms) => {
-                tools.rooms = rooms.clone();
-                tools.status = format!("{} room(s) on the server.", rooms.len());
-            }
-            crate::net::AdminReply::Ok(m) => tools.status = m.clone(),
-            crate::net::AdminReply::Error(m) => tools.status = m.clone(),
-        }
-        changed = true;
-    }
-    if changed && unlocked.0 {
-        for e in &roots {
-            commands.entity(e).try_despawn();
-        }
-        build_panel(&mut commands, &theme, true, &session, &profile.name, &tools);
-    }
-}
-
-fn receive_admin(session: Res<NetSession>, mut events: MessageReader<PeerEvent>, mut effects: MessageWriter<AdminEffect>) {
-    for ev in events.read() {
-        if let PeerMsg::Admin { target, action } = &ev.msg {
-            if *target == session.my_id {
-                effects.write(AdminEffect { action: *action, by: session.name_of(ev.from), from: Some(ev.from) });
-            }
         }
     }
 }
@@ -433,7 +253,6 @@ fn apply_effects(
     mut shake: ResMut<CameraShake>,
     mut subs: MessageWriter<Subtitle>,
     settings: Res<crate::settings::Settings>,
-    (peers, mut player): (Res<crate::net::Peers>, Query<&mut Transform, With<crate::player::Player>>),
 ) {
     for e in effects.read() {
         match e.action {
@@ -442,8 +261,8 @@ fn apply_effects(
                     run.vitality = 0.0;
                     *death = crate::hollow::DeathCause {
                         title: "AN ADMIN ENDED YOUR RUN".into(),
-                        cause: format!("{} used the admin panel on you.", e.by),
-                        lesson: "Not your fault. Retry, or wait for someone to revive you.".into(),
+                        cause: "You used the admin panel on yourself.".into(),
+                        lesson: "Not your fault. Retry, or revive yourself from the admin panel.".into(),
                     };
                     next.set(Overlay::Dead);
                 }
@@ -454,7 +273,7 @@ fn apply_effects(
                 if *overlay.get() == Overlay::Dead {
                     next.set(Overlay::None);
                 }
-                subs.write(Subtitle::info(format!("{} revived you.", e.by)));
+                subs.write(Subtitle::info("You were revived."));
             }
             AdminAction::Jumpscare => {
                 scare.0 = SCARE_TIME;
@@ -464,18 +283,10 @@ fn apply_effects(
                 }
                 shake.add(1.0);
             }
-            AdminAction::Bring => {
-                if let Some(st) = e.from.and_then(|id| peers.0.get(&id))
-                    && let Ok(mut tf) = player.single_mut()
-                {
-                    tf.translation = Vec3::from_array(st.p) + Vec3::new(0.6, 0.0, 0.6);
-                    subs.write(Subtitle::info(format!("{} brought you to them.", e.by)));
-                }
-            }
             AdminAction::GiveLumens => {
                 run.lumens += 50;
                 sfx.write(PlaySfx(Sfx::Pickup));
-                subs.write(Subtitle::info(format!("{} gave you 50 Lumens.", e.by)));
+                subs.write(Subtitle::info("+50 Lumens."));
             }
         }
     }
@@ -562,21 +373,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn code_and_targets() {
+    fn the_code() {
         assert_eq!(ADMIN_CODE, "58470");
-        let mut s = NetSession::default();
-        assert_eq!(targets(&s, "Ana"), vec![(0, "Ana (you)".to_string())]);
-        s.status = crate::net::NetStatus::InRoom;
-        s.my_id = 2;
-        s.players = vec![crate::net::proto::PlayerInfo { id: 2, name: "Ana".into() }, crate::net::proto::PlayerInfo { id: 1, name: "Bo".into() }];
-        assert_eq!(targets(&s, "Ana"), vec![(1, "Bo".to_string()), (2, "Ana (you)".to_string())]);
-    }
-
-    #[test]
-    fn admin_messages_round_trip() {
-        let m = PeerMsg::Admin { target: 3, action: AdminAction::Jumpscare };
-        let v = serde_json::to_value(&m).unwrap();
-        assert_eq!(serde_json::from_value::<PeerMsg>(v).unwrap(), m);
     }
 
     #[test]

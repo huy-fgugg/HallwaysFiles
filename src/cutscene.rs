@@ -292,12 +292,10 @@ fn start_cutscenes(
     mut reader: MessageReader<PlayCutscene>,
     mut active: ResMut<ActiveCutscene>,
     mut seen: ResMut<SeenCutscenes>,
-    peers: Option<Res<crate::net::Peers>>,
     vars: Option<Res<CutsceneVars>>,
 ) {
     for PlayCutscene(id) in reader.read() {
-        // You plus everyone else in the room.
-        let players = 1 + peers.as_ref().map_or(0, |p| p.0.values().filter(|s| s.alive).count()) as u8;
+        let players = 1u8;
         let vars = vars.as_deref().cloned().unwrap_or_default();
         match load_def(id).map(|d| d.with_vars(players.min(5), &vars)) {
             Some(def) => {

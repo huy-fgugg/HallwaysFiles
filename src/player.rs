@@ -155,7 +155,7 @@ fn movement(
     mut sfx: MessageWriter<PlaySfx>,
     boost: Res<crate::items::SpeedBoost>,
     grabbed: Res<crate::hazards::Grabbed>,
-    (peers, rules, pursuit): (Res<crate::avatar::PeerBodies>, Res<crate::presets::ModeRules>, Res<crate::pursuit::Pursuit>),
+    (rules, pursuit): (Res<crate::presets::ModeRules>, Res<crate::pursuit::Pursuit>),
 ) {
     let (mut player, mut transform) = player_q.into_inner();
     let dt = time.delta_secs();
@@ -208,11 +208,7 @@ fn movement(
     let speed = if grabbed.0 > 0.0 { speed * 0.5 } else { speed };
     let vel = planar_velocity(input, player.yaw, speed);
 
-    let mut boxes: Vec<_> = colliders.iter().map(|c| c.0).collect();
-    // Teammates are solid: you bump into them instead of walking through.
-    for p in &peers.0 {
-        boxes.push(crate::physics::Aabb { min: *p + Vec3::new(-0.3, 0.0, -0.3), max: *p + Vec3::new(0.3, 1.5, 0.3) });
-    }
+    let boxes: Vec<_> = colliders.iter().map(|c| c.0).collect();
     // Under something low (a fallen beam): stay crouched until clear of it.
     let low_overhead = boxes.iter().any(|b| {
         let pos = transform.translation;

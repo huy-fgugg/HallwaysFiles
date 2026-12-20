@@ -37,8 +37,7 @@ Maintainer: HALLWAYS developers <noreply@example.com>
 Homepage: https://github.com/huy-fgugg/HallwaysFiles
 Description: First-person procedural horror game
  Make it through 100 procedurally generated rooms, hide from rushing
- entities, read the door numbers, and play online with up to 3 friends
- using room codes.
+ entities and read the door numbers.
 CTL
 mkdir -p dist
 dpkg-deb --build --root-owner-group "$PKG" "dist/hallways_${VERSION}_amd64.deb"

@@ -1,18 +1,12 @@
 //! Boarding the lift. Every fresh run starts in the boarding hall behind the
-//! lift with its rear gate open. Step into the car: once everyone is aboard it
-//! leaves after a short beat; if anyone is missing, a 20-second countdown
-//! starts as soon as the first player boards, and when it runs out the lift
-//! leaves without them. The host can also start it at once (Enter / gamepad A).
-//!
-//! Solo runs board alone. Online (up to 4 players) only the host's game
-//! decides when to go; everyone departs together when the server relays the
-//! host's Start, and anyone not inside the car is left behind.
+//! lift with its rear gate open. Step into the car and it leaves after a
+//! short beat (or at once with Enter / gamepad A).
 
 use bevy::prelude::*;
 
 use crate::cutscene::{PlayCutscene, INTRO};
 use crate::player::Player;
-use crate::state::{AppState, Overlay};
+use crate::state::AppState;
 use crate::theme::UiTheme;
 use crate::world::elevator::{in_car, ElevatorCommand, CAR_START};
 
@@ -20,8 +14,6 @@ use crate::world::elevator::{in_car, ElevatorCommand, CAR_START};
 pub const ALL_ABOARD_COUNTDOWN: f32 = 5.0;
 /// Seconds before the lift leaves without the players who haven't boarded.
 pub const BOARDING_COUNTDOWN: f32 = 20.0;
-/// Seconds after the gate closes before a left-behind player gets the news.
-const LEFT_BEHIND_SECS: f32 = 2.5;
 
 #[derive(Resource, Debug, Clone)]
 pub struct LiftLobby {
@@ -35,13 +27,11 @@ pub struct LiftLobby {
     pub countdown: Option<f32>,
     /// Start inside the car with the rear gate shut (retry, solo custom floor).
     pub start_in_car: bool,
-    /// The lift left without you: seconds since.
-    pub left_behind: Option<f32>,
 }
 
 impl Default for LiftLobby {
     fn default() -> Self {
-        Self { waiting: false, players_joined: 1, aboard: 0, is_host: true, countdown: None, start_in_car: false, left_behind: None }
+        Self { waiting: false, players_joined: 1, aboard: 0, is_host: true, countdown: None, start_in_car: false }
     }
 }
 
@@ -105,13 +95,12 @@ fn begin(
     mut lobby: ResMut<LiftLobby>,
     skip: Res<SkipLobby>,
     preset: Res<crate::presets::ActivePreset>,
-    session: Res<crate::net::NetSession>,
     mut lift: MessageWriter<ElevatorCommand>,
     mut play: MessageWriter<PlayCutscene>,
 ) {
     let capture = std::env::var_os("HALLWAYS_CAPTURE").is_some() || std::env::var_os("HALLWAYS_TRAILER").is_some();
-    // A solo custom floor starts straight in its first room (see floor::custom_quick_start).
-    let custom_solo = preset.0.is_some() && !session.online();
+    // A custom floor starts straight in its first room (see floor::custom_quick_start).
+    let custom_solo = preset.0.is_some();
     let waiting = !(skip.0 || capture || custom_solo);
     // Scripted QA runs (autopilot, warps, click tests) start aboard.
     let qa = ["HALLWAYS_BOT", "HALLWAYS_WARP", "HALLWAYS_QA", "HALLWAYS_FAKE_TOUCH"].iter().any(|v| std::env::var_os(v).is_some());
@@ -138,14 +127,8 @@ fn run_lobby(
     pads: Query<&Gamepad>,
     mut lobby: ResMut<LiftLobby>,
     mut play: MessageWriter<PlayCutscene>,
-    session: Res<crate::net::NetSession>,
-    peers: Res<crate::net::Peers>,
-    mut start: MessageWriter<crate::net::RequestStart>,
-    mut started: MessageReader<crate::net::DescentStarted>,
     mut lift: MessageWriter<ElevatorCommand>,
     mut player: Query<(&mut Player, &mut Transform)>,
-    (mut death, mut next_overlay, mut run): (ResMut<crate::hollow::DeathCause>, ResMut<NextState<Overlay>>, ResMut<crate::run::RunState>),
-    mut asked: Local<bool>,
     theater: Res<crate::theater::Theater>,
 ) {
     // Watching a cutscene from the Cutscenes menu: the lift lobby stands still
@@ -159,55 +142,19 @@ fn run_lobby(
         tf.translation = CAR_START;
         pl.yaw = 0.0;
     }
-    // Left behind: the news a moment after the gate shuts.
-    if let Some(t) = lobby.left_behind {
-        let t = t + time.delta_secs();
-        lobby.left_behind = Some(t);
-        if t >= LEFT_BEHIND_SECS && run.vitality > 0.0 {
-            run.vitality = 0.0;
-            *death = crate::hollow::DeathCause {
-                title: "THE LIFT LEFT WITHOUT YOU".into(),
-                cause: "You weren't in the lift when its gate closed.".into(),
-                lesson: "When someone steps into the lift, a 20-second countdown starts. Get in before it runs out.".into(),
-            };
-            next_overlay.set(Overlay::Dead);
-        }
-        return;
-    }
-    let online = session.online();
-    lobby.players_joined = if online { session.players.len().max(1) as u32 } else { 1 };
-    lobby.is_host = !online || session.is_host();
-    lobby.aboard = u32::from(in_car(tf.translation)) + peers.0.values().filter(|p| p.alive && in_car(Vec3::from_array(p.p))).count() as u32;
-    // The room's started flag (not just the one-off message) so a guest who was
-    // still loading when the host started still leaves with everyone.
-    started.clear();
-    let mut depart = online && session.started && lobby.waiting;
-    // The host can send the lift down early, but only from inside it.
+    lobby.players_joined = 1;
+    lobby.is_host = true;
+    lobby.aboard = u32::from(in_car(tf.translation));
+    // [Enter] / [A] inside the lift sends it down early.
     let force = (keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) || pads.iter().any(|p| p.just_pressed(GamepadButton::South))) && in_car(tf.translation);
-    if lobby.tick(time.delta_secs(), force) == LobbyTick::Depart {
-        if online {
-            // Ask the server; everyone (us included) leaves when it says Start.
-            if lobby.is_host && !*asked {
-                start.write(crate::net::RequestStart);
-                *asked = true;
-            }
-        } else {
-            depart = true;
-        }
-    }
-    if !lobby.waiting {
-        *asked = false;
-    }
+    let depart = lobby.tick(time.delta_secs(), force) == LobbyTick::Depart;
     if depart {
         lobby.waiting = false;
         lobby.countdown = None;
-        *asked = false;
         lift.write(ElevatorCommand::CloseRear { seconds: 1.2 });
-        // Everyone goes down together: anyone still outside the lift is
-        // brought in as the gate closes. The descent is the intro cutscene
-        // (skippable by holding Space).
+        // The descent is the intro cutscene (skippable by holding Space).
         if !in_car(tf.translation) {
-            tf.translation = CAR_START + Vec3::X * (0.35 * (session.my_id % 3) as f32 - 0.35);
+            tf.translation = CAR_START;
             pl.yaw = 0.0;
         }
         play.write(PlayCutscene(INTRO.into()));
@@ -249,7 +196,6 @@ fn spawn_panel(mut commands: Commands, theme: Res<UiTheme>) {
 #[allow(clippy::type_complexity)]
 fn update_panel(
     lobby: Res<LiftLobby>,
-    session: Res<crate::net::NetSession>,
     mut panel: Query<&mut Visibility, With<LobbyPanel>>,
     mut texts: ParamSet<(Query<&mut Text, With<LobbyStatus>>, Query<&mut Text, With<LobbyHint>>)>,
 ) {
@@ -263,26 +209,15 @@ fn update_panel(
         return;
     }
     let status = match lobby.countdown {
-        Some(c) if lobby.aboard >= lobby.players_joined => format!("EVERYONE ABOARD   -   GOING DOWN IN {}", c.ceil().max(0.0) as u32),
-        Some(c) => format!("IN THE LIFT {} / {}   -   LEAVING IN {}", lobby.aboard, lobby.players_joined, c.ceil().max(0.0) as u32),
-        None => format!("STEP INTO THE LIFT   {} / {} ABOARD", lobby.aboard, lobby.players_joined),
+        Some(c) => format!("GOING DOWN IN {}", c.ceil().max(0.0) as u32),
+        None => "STEP INTO THE LIFT".to_string(),
     };
     for mut t in &mut texts.p0() {
         if t.0 != status {
             t.0 = status.clone();
         }
     }
-    let code = if session.online() { format!("ROOM CODE  {}   -   ", session.code) } else { String::new() };
-    let hint = format!(
-        "{code}{}",
-        if lobby.aboard > 0 && lobby.aboard < lobby.players_joined {
-            "When the countdown ends, everyone goes down together"
-        } else if lobby.is_host {
-            "Walk into the lift  -  host: [Enter] / [A] to go now"
-        } else {
-            "Walk into the lift"
-        }
-    );
+    let hint = "Walk into the lift  -  [Enter] / [A] to go now".to_string();
     for mut t in &mut texts.p1() {
         if t.0 != hint {
             t.0 = hint.clone();

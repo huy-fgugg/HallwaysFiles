@@ -190,7 +190,7 @@ fn spawn_screen(mut commands: Commands, theme: Res<UiTheme>, image: Res<PreviewI
                     spawn_button(panel, &theme, "Done", MenuAction::CloseSkin, order, false);
                 });
             });
-            root.spawn(theme.dim_text("Your look is saved, and your teammates see it online."));
+            root.spawn(theme.dim_text("Your look is saved, and you see it in mirrors and cutscenes."));
         });
 }
 

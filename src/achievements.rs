@@ -21,7 +21,7 @@ pub struct Achievement {
     pub how: &'static str,
 }
 
-pub const ALL: [Achievement; 14] = [
+pub const ALL: [Achievement; 11] = [
     Achievement { id: "first_steps", name: "FIRST STEPS", how: "Walk through Door 002." },
     Achievement { id: "halfway", name: "HALFWAY DOWN", how: "Reach Door 050." },
     Achievement { id: "checkout", name: "CHECKOUT", how: "Open Door 100." },
@@ -33,9 +33,6 @@ pub const ALL: [Achievement; 14] = [
     Achievement { id: "tiptoe", name: "TIPTOE", how: "Get past The Listener." },
     Achievement { id: "wrong_number", name: "WRONG NUMBER", how: "Open a fake door." },
     Achievement { id: "locksmith", name: "LOCKSMITH", how: "Find a key in a drawer." },
-    Achievement { id: "left_behind", name: "LEFT BEHIND", how: "Miss the lift." },
-    Achievement { id: "team_player", name: "TEAM PLAYER", how: "Play an online run with 3 or more players." },
-    Achievement { id: "full_house", name: "FULL HOUSE", how: "Play an online run with a full room of 4 players." },
 ];
 
 pub fn by_id(id: &str) -> Option<&'static Achievement> {
@@ -49,8 +46,6 @@ pub struct Unlock(pub &'static str);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     Achievement,
-    Joined,
-    Left,
 }
 
 /// A pop-up notification in the top-right corner.
@@ -77,7 +72,7 @@ impl Plugin for AchievementsPlugin {
         app.add_message::<Unlock>()
             .add_message::<Toast>()
             .add_systems(Startup, spawn_stack)
-            .add_systems(Update, (detect.run_if(in_state(AppState::Playing)).run_if(real_run), join_toasts, apply_unlocks, show_toasts, animate_toasts).chain())
+            .add_systems(Update, (detect.run_if(in_state(AppState::Playing)).run_if(real_run), apply_unlocks, show_toasts, animate_toasts).chain())
             .add_systems(OnEnter(Overlay::Summary), |run: Res<RunState>, theater: Res<crate::theater::Theater>, mut out: MessageWriter<Unlock>| {
                 if theater.active() {
                     return;
@@ -105,8 +100,6 @@ fn detect(
     floor: Option<Res<Floor>>,
     rt: Option<Res<FloorRuntime>>,
     pursuit: Res<Pursuit>,
-    lobby: Res<crate::lobby::LiftLobby>,
-    session: Res<crate::net::NetSession>,
     mut out: MessageWriter<Unlock>,
     mut was_sinking: Local<bool>,
     mut survived: Local<(u32, u64)>,
@@ -125,15 +118,6 @@ fn detect(
     }
     if rt.as_ref().is_some_and(|rt| !rt.keys.is_empty()) {
         out.write(Unlock("locksmith"));
-    }
-    if lobby.left_behind.is_some() {
-        out.write(Unlock("left_behind"));
-    }
-    if session.online() && session.players.len() >= 3 {
-        out.write(Unlock("team_player"));
-    }
-    if session.online() && session.players.len() >= usize::from(crate::net::proto::MAX_PLAYERS) {
-        out.write(Unlock("full_house"));
     }
     // Past a Listener's garden and still alive.
     if let Some(f) = floor.as_ref() {
@@ -156,28 +140,6 @@ fn detect(
         }
     }
     *was_sinking = sinking;
-}
-
-/// Online: a pop-up when someone joins or leaves the room.
-fn join_toasts(session: Res<crate::net::NetSession>, mut seen: Local<Option<Vec<(u8, String)>>>, mut out: MessageWriter<Toast>) {
-    if !session.online() {
-        *seen = None;
-        return;
-    }
-    let now: Vec<(u8, String)> = session.players.iter().map(|p| (p.id, p.name.clone())).collect();
-    if let Some(before) = seen.as_ref() {
-        for (id, name) in &now {
-            if *id != session.my_id && !before.iter().any(|(b, _)| b == id) {
-                out.write(Toast { kind: ToastKind::Joined, title: "PLAYER JOINED".into(), body: format!("{name} joined the room ({} / {})", now.len(), session.max.max(1)) });
-            }
-        }
-        for (id, name) in before {
-            if !now.iter().any(|(n, _)| n == id) {
-                out.write(Toast { kind: ToastKind::Left, title: "PLAYER LEFT".into(), body: format!("{name} left the room") });
-            }
-        }
-    }
-    *seen = Some(now);
 }
 
 fn apply_unlocks(mut unlocks: MessageReader<Unlock>, mut profile: ResMut<Profile>, mut toasts: MessageWriter<Toast>) {
@@ -213,8 +175,6 @@ fn show_toasts(mut commands: Commands, mut toasts: MessageReader<Toast>, stack: 
     for toast in toasts.read() {
         let (accent, icon) = match toast.kind {
             ToastKind::Achievement => (Color::srgb(1.0, 0.8, 0.3), "*"),
-            ToastKind::Joined => (theme.interact, "+"),
-            ToastKind::Left => (theme.danger, "-"),
         };
         let card = commands
             .spawn((

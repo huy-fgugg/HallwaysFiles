@@ -129,10 +129,6 @@ pub struct HideState {
 /// How many players fit in one wardrobe or locker.
 pub const SPOT_CAPACITY: usize = 2;
 
-/// Teammates already hiding in the spot whose inside point is `inside`.
-pub fn spot_occupants(inside: Vec3, peers: impl Iterator<Item = (Vec3, bool)>) -> usize {
-    peers.filter(|(p, hiding)| *hiding && p.distance(inside) < 0.7).count()
-}
 
 /// Where a player stands inside a spot: the middle, or shuffled to one side
 /// when a teammate is already in there.
@@ -284,7 +280,7 @@ fn interact(
     mut runtime: Option<ResMut<crate::floor::FloorRuntime>>,
     mimics: Query<&crate::floor::build::MimicOf>,
     (mut shake, mut death, mut next_overlay): (ResMut<CameraShake>, ResMut<crate::hollow::DeathCause>, ResMut<NextState<crate::state::Overlay>>),
-    (mut inv, item_cfg, mut arms, peers): (ResMut<crate::items::Inventory>, Res<crate::data::ItemConfig>, MessageWriter<crate::viewmodel::ArmAnim>, Res<crate::net::Peers>),
+    (mut inv, item_cfg, mut arms): (ResMut<crate::items::Inventory>, Res<crate::data::ItemConfig>, MessageWriter<crate::viewmodel::ArmAnim>),
 ) {
     if !interact_pressed(&keys, &pads) {
         return;
@@ -430,16 +426,13 @@ fn interact(
         }
         InteractKind::Skin => next_overlay.set(crate::state::Overlay::Skin),
         InteractKind::HidingSpot => {
-            let Ok(spot) = spots.get(e) else { return };
+            if spots.get(e).is_err() {
+                return;
+            }
             if hide.cooldown > 0.0 {
                 return;
             }
-            let inside = spot_occupants(spot.inside, peers.0.values().map(|p| (Vec3::from_array(p.p), p.hiding)));
-            if inside >= SPOT_CAPACITY {
-                subs.write(Subtitle::info("[No room - two of you are already in there]"));
-                return;
-            }
-            hide.place = inside;
+            hide.place = 0;
             hide.phase = HidePhase::Entering(0.0);
             hide.spot = Some(e);
             hide.warned = false;
@@ -578,9 +571,7 @@ mod tests {
     #[test]
     fn hidden_fraction_reports_progress() {
         let h = HideState { phase: HidePhase::Hidden(HIDE_LIMIT / 2.0), ..default() };
-        // Two fit in a spot; the second stands beside the first.
         let inside = Vec3::new(1.0, 0.0, 2.0);
-        assert_eq!(spot_occupants(inside, [(inside, true), (inside + Vec3::X * 0.26, true), (inside, false), (Vec3::ZERO, true)].into_iter()), 2);
         assert!(place_inside(inside, 0.3, 1).distance(inside) > 0.2);
         assert_eq!(place_inside(inside, 0.3, 0), inside);
         assert!((h.hidden_fraction().unwrap() - 0.5).abs() < 1e-6);

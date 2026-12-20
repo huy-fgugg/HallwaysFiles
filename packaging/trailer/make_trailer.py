@@ -58,9 +58,6 @@ TIMELINE = [
     ("clip", "chase"),
     ("clip", "slam"),
     ("card", ("NO TWO CHASES ARE THE SAME.", "HANDS IN THE WALLS  -  FIRE  -  FALLING CEILINGS", 2.2)),
-    ("card", ("MULTIPLAYER SUPPORTED", "CROSSPLAY  -  WINDOWS  -  LINUX  -  ANDROID", 2.4)),
-    ("card", ("HOST LEFT? NO PROBLEM.", "THE GAME PICKS A NEW HOST AND CARRIES ON", 2.2)),
-    ("clip", "squad"),
     ("montage", ["chase", "surge", "gallery", "reading_hall", "listener", "fake_doors", "slam"]),
     ("clip", "ending"),
     ("final", ("HALLWAYS", "AVAILABLE NOW", 4.8)),
@@ -110,7 +107,6 @@ def card_frame(title, sub, alpha, final=False, t=0.0, red=False):
         k = max(0.0, min(1.0, (t - 0.6) / 0.6)) * a
         centered(d, 400, sub, big, tuple(int(c * k) for c in TEAL))
         k2 = max(0.0, min(1.0, (t - 1.2) / 0.6)) * a
-        centered(d, 490, "MULTIPLAYER SUPPORTED  -  CROSSPLAY", tag, tuple(int(c * k2) for c in TEXT))
         centered(d, 525, "WINDOWS  -  LINUX  -  ANDROID", tag, tuple(int(c * k2 * 0.7) for c in TEXT))
     else:
         y = 300 if not sub else 270

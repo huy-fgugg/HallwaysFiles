@@ -131,6 +131,12 @@
 - [x] Fix: narrow Atrium halls were nearly blocked by columns
 - [x] Three more full-floor autopilot runs; the last one clean from the lift to Door 100
 
+## 1.3.0
+- [x] Multiplayer removed: HALLWAYS is single-player. Gone: Host Room / Join Room (Play menu, Custom Floors, Map Builder), room codes, the room server, peer-to-peer links, host handover and votes, other players' characters and name tags, join/leave pop-ups, the TEAM PLAYER / FULL HOUSE / LEFT BEHIND achievements, and the admin panel's player list, kick, announcements and server tools
+- [x] The admin panel keeps item spawning and kill / revive / scare / +50 Lumens for yourself
+- [x] The lift just says STEP INTO THE LIFT, then GOING DOWN IN N
+- [x] The Android app no longer asks for internet or microphone access; smaller download (no networking libraries)
+
 ## 1.2.1
 - [x] Voice chat and text chat removed (microphone, TALK button, T/M keys, speaker icons, voice and player-volume settings, admin chat mute, Android microphone permission); admin announcements and connection banners stay
 - [x] Fix the Android build of 1.2.0 (unused direct-link code on phones)

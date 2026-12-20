@@ -1,5 +1,5 @@
 //! The ending cutscene's set and actors. When the final door opens, an exit
-//! lift is built beyond it; your character (and online teammates) walk in,
+//! lift is built beyond it; your character walks in,
 //! the gate closes, the lift rises, something with long claws tears through
 //! the roof, the cable snaps and the car drops. Cut to black, then victory.
 //!
@@ -11,7 +11,6 @@ use serde::Deserialize;
 
 use crate::cutscene::{ActiveCutscene, CutsceneEnded, EndAction, PlayCutscene, ENDING};
 use crate::floor::{Floor, FloorRuntime};
-use crate::net::{NetSession, Peers};
 use crate::state::{AppState, Overlay};
 
 /// World position of the ending set (far side of the final door, floor level).
@@ -124,8 +123,6 @@ fn run_cues(
     mut commands: Commands,
     mut active: ResMut<ActiveCutscene>,
     anchor: Res<CutsceneAnchor>,
-    session: Res<NetSession>,
-    peers: Res<Peers>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut cars: Query<&mut LiftCar>,
@@ -161,22 +158,9 @@ fn run_cues(
                     }
                 }
                 build_set(&mut commands, &mut meshes, &mut mats, anchor.0);
-                // You plus the teammates who made it to the exit lift (in the
-                // last room, alive); anyone still elsewhere isn't on the lift.
-                let my_id = if session.online() { session.my_id } else { 0 };
-                let mut ids: Vec<u8> = vec![my_id];
-                let last = floor.as_ref().and_then(|f| f.0.room(f.0.last_room)).map(|r| (r.min, r.max));
-                ids.extend(peers.0.iter().filter(|(_, p)| p.alive && last.is_none_or(|(min, max)| crate::ending::at_exit(Vec3::from_array(p.p), min, max))).map(|(id, _)| *id));
-                ids.sort();
-                let n = ids.len().min(5);
-                for (i, id) in ids.into_iter().take(5).enumerate() {
-                    let lane = (i as f32 - (n as f32 - 1.0) / 2.0) * 0.6;
-                    let from = anchor.0 + Vec3::new(lane, 0.0, 1.6 + i as f32 * 0.5);
-                    let to = anchor.0 + CAR + Vec3::new(lane, 0.0, -0.3 + (i % 2) as f32 * 0.25);
-                    if let Some(model) = model.as_ref() {
-                        let skin = if id == my_id { profile.skin } else { peers.0.get(&id).and_then(|p| p.skin).unwrap_or_else(|| crate::body::Skin::for_id(id)) };
-                        spawn_actor(&mut commands, model, skin, from, to);
-                    }
+                // You walk into the exit lift.
+                if let Some(model) = model.as_ref() {
+                    spawn_actor(&mut commands, model, profile.skin, anchor.0 + Vec3::new(0.0, 0.0, 1.6), anchor.0 + CAR + Vec3::new(0.0, 0.0, -0.3));
                 }
                 // The set only exists next frame: later cues (walk, gate...)
                 // must wait for it, even when a slow frame fires several at once.

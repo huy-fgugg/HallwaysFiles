@@ -34,8 +34,6 @@ pub enum MenuAction {
     OpenPlay,
     ClosePlay,
     PlaySolo,
-    HostRoom,
-    JoinRoom,
     Buy(crate::items::ItemKind),
     Refund,
     ToggleModifier(crate::profile::Modifier),
@@ -44,17 +42,6 @@ pub enum MenuAction {
     AdminUnlock,
     AdminSpawn(crate::items::ItemKind),
     Admin(u8, crate::admin::AdminAction),
-    /// Room host: remove this player.
-    AdminKick(u8),
-    /// Host vote: pick this player.
-    VoteHost(u8),
-    /// Send the typed message to everyone in your room.
-    AdminAnnounce,
-    /// Server tools (need the server's admin key).
-    AdminServerRooms,
-    AdminServerAnnounce,
-    AdminServerClose(u8),
-    AdminServerKick(u8, u8),
     OpenCustom,
     CloseCustom,
     PresetPrev,
@@ -67,7 +54,6 @@ pub enum MenuAction {
     PresetDelete,
     PresetFolder,
     PresetPlay,
-    PresetHost,
     OpenCutscenes,
     CloseCutscenes,
     OpenSkin,
@@ -88,7 +74,6 @@ pub enum MenuAction {
     /// Change a setting of the selected room (index into `RoomField::ALL`).
     MapAdjust(u8, i8),
     MapPlay,
-    MapHost,
     MapSave,
     MapExport,
     MapImport,

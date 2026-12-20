@@ -109,7 +109,6 @@ fn setup_floor(
     mut std_mats: ResMut<Assets<StandardMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
-    peers: Res<crate::net::Peers>,
     asset_server: Res<AssetServer>,
 ) {
     use crate::profile::Modifier;
@@ -136,7 +135,7 @@ fn setup_floor(
     commands.insert_resource(Floor(plan));
     let custom_light = preset.0.as_ref().map_or(1.0, |p| p.light_scale());
     let light_scale = custom_light * if profile.has(Modifier::LightsLow) { 0.5 } else { 1.0 };
-    let players = (peers.0.len() + 1).min(crate::net::proto::MAX_PLAYERS as usize) as u8;
+    let players = 1u8;
     // A mode can take items out of the drawers.
     let mut items = items.clone();
     if let Some(p) = preset.0.as_ref().filter(|p| p.items_off != 0) {

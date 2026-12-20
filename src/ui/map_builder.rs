@@ -1,5 +1,5 @@
 //! Map Builder: lay out a floor room by room (area, size, type, lights,
-//! monster, structure), see it from above, play-test it, host it online, and
+//! monster, structure), see it from above, play-test it, and
 //! save it as a `.hallwaysmap` file. Export puts a copy in your Downloads
 //! folder to take to another computer; there, drop the file on the game
 //! window (or use Import) to play or edit it.
@@ -14,7 +14,6 @@ use super::focus::{spawn_button, Focusable, MenuAction, MenuActivated};
 use super::play_menu::{field_row, random_seed, FieldKind};
 use crate::floor::plan::{self, Area, Encounter, RoomKind};
 use crate::mapfile::{starter_rooms, MapRoom, RoomField, MAP_EXTENSION, MAX_ROOMS};
-use crate::net::NetRequest;
 use crate::presets::{self, ActivePreset, Preset};
 use crate::rng::RunSeed;
 use crate::state::{AppState, Overlay, Screen};
@@ -90,7 +89,7 @@ pub struct MapBuilderPlugin;
 impl Plugin for MapBuilderPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(Screen::MapBuilder), open_builder)
-            .add_systems(Update, (builder_actions, redraw, super::play_menu::room_ready).chain().run_if(in_state(Screen::MapBuilder)))
+            .add_systems(Update, (builder_actions, redraw).chain().run_if(in_state(Screen::MapBuilder)))
             .add_systems(Update, (open_from_menus, dropped_files).run_if(in_state(AppState::MainMenu)))
             // Player-made floors and maps say so on screen the whole run.
             .add_systems(OnEnter(AppState::Playing), spawn_player_made_banner)
@@ -167,8 +166,6 @@ fn builder_actions(
     mut seed: ResMut<RunSeed>,
     mut next_app: ResMut<NextState<AppState>>,
     mut next_overlay: ResMut<NextState<Overlay>>,
-    mut net: MessageWriter<NetRequest>,
-    profile: Res<crate::profile::Profile>,
     typing: Res<super::play_menu::Typing>,
 ) {
     if keys.just_pressed(KeyCode::Escape) && !typing.0 {
@@ -249,12 +246,6 @@ fn builder_actions(
                 active.0 = Some(p);
                 next_overlay.set(Overlay::None);
                 next_app.set(AppState::Playing);
-            }
-            MenuAction::MapHost => {
-                let p = ed.map.clone().sanitized();
-                let s = if p.seed.trim().is_empty() { random_seed() } else { RunSeed::from_text(&p.seed).0 };
-                net.write(NetRequest::Host { name: crate::profile::clean_name(&profile.name), seed: s, preset: Some(p) });
-                status = Some("Creating a room for your map... (a sleeping free server can take up to a minute to wake up)".into());
             }
             MenuAction::MapSave | MenuAction::MapExport => {
                 let p = ed.map.clone().sanitized();
@@ -479,7 +470,6 @@ fn spawn_screen(commands: &mut Commands, t: &UiTheme, ed: &MapEditor, keep: Opti
             root.spawn(Node { column_gap: px(8), row_gap: px(8), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, max_width: px(1100), ..default() }).with_children(|row| {
                 for (j, (label, action)) in [
                     ("Play Test", MenuAction::MapPlay),
-                    ("Host Room", MenuAction::MapHost),
                     ("Save", MenuAction::MapSave),
                     ("Export", MenuAction::MapExport),
                     ("Import", MenuAction::MapImport),

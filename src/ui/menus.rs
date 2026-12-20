@@ -505,7 +505,6 @@ fn death_actions(
     mut seed: ResMut<RunSeed>,
     profile: Res<crate::profile::Profile>,
     preset: Res<crate::presets::ActivePreset>,
-    session: Res<crate::net::NetSession>,
     (mut run, mut chase, mut next_overlay, mut subs): (ResMut<crate::run::RunState>, ResMut<crate::hollow::ChaseState>, ResMut<NextState<crate::state::Overlay>>, MessageWriter<crate::run::Subtitle>),
 ) {
     for MenuActivated(a) in reader.read() {
@@ -520,9 +519,9 @@ fn death_actions(
             }
             MenuAction::Retry => {
                 // A retry is a new floor (new rooms, monsters and chase), unless the
-                // player typed a seed to replay or the room's host picked it.
+                // player typed a seed to replay.
                 let typed = !profile.seed_text.trim().is_empty() || preset.0.as_ref().is_some_and(|p| !p.seed.trim().is_empty());
-                if !typed && !session.online() {
+                if !typed {
                     *seed = RunSeed(crate::ui::play_menu::random_seed());
                 }
                 next_app.set(AppState::Restarting);

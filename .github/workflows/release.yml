@@ -172,7 +172,7 @@ jobs:
             - **Linux (Debian/Ubuntu):** `hallways_${{ needs.check.outputs.version }}_amd64.deb`. Install with `sudo apt install ./hallways_${{ needs.check.outputs.version }}_amd64.deb`, then start **HALLWAYS** from your app menu or run `hallways`.
 
             ### Low-End Edition (weak or old PCs)
-            Smaller textures (a much smaller download and less video memory), Low graphics, a smaller window, fewer rooms loaded at once and no mirrors. Online play works with everyone else.
+            Smaller textures (a much smaller download and less video memory), Low graphics, a smaller window, fewer rooms loaded at once and no mirrors.
             - **Windows:** `hallways-${{ needs.check.outputs.version }}-windows-lowend.zip`. Unzip it and run `HALLWAYS (Low-End).bat`.
             - **Linux:** `hallways-${{ needs.check.outputs.version }}-linux-lowend.tar.gz`. Extract it and run `HALLWAYS-LowEnd/hallways-lowend.sh`.
             - **Android:** `hallways-${{ needs.check.outputs.version }}-android-lowend.apk` (added with the normal APK). Installs as its own app, **HALLWAYS Low-End**, next to the normal one.
@@ -180,9 +180,6 @@ jobs:
             - **Android (phones/tablets, 64-bit, Android 9+):** `hallways-${{ needs.check.outputs.version }}-android.apk` (added a few minutes after the others). Download it on the phone, allow "install unknown apps" for your browser, and open it. Touch controls: left thumb walks, right thumb looks, buttons for USE / CROUCH / RUN / LIGHT / ITEM / MENU.
 
             Needs a graphics card with Vulkan (Linux/Android) or DirectX 12/Vulkan (Windows).
-
-            ## Online rooms
-            Host or join with a 5-letter room code (up to 4 players), with crossplay between Windows, Linux and Android.
 
             ## Your own music
             Drop a song into a folder in `assets/music/` (Windows: next to the exe; Linux: `/opt/hallways/assets/music/`).
@@ -282,6 +279,6 @@ jobs:
           tag="${{ inputs.lowend_for }}"
           notes="$(gh release view "$tag" -R "${{ github.repository }}" --json body -q .body)"
           if ! grep -q "Low-End Edition" <<<"$notes"; then
-            printf '%s\n\n### Low-End Edition (weak or old PCs and phones)\nSmaller textures (a much smaller download and less memory) and Low graphics. Online play works with everyone else.\n- **Windows:** the `-windows-lowend.zip`. Unzip it and run `HALLWAYS (Low-End).bat`.\n- **Linux:** the `-linux-lowend.tar.gz`. Extract it and run `HALLWAYS-LowEnd/hallways-lowend.sh`.\n- **Android:** the `-android-lowend.apk`. Installs as its own app, **HALLWAYS Low-End**, next to the normal one.\n' "$notes" > notes.md
+            printf '%s\n\n### Low-End Edition (weak or old PCs and phones)\nSmaller textures (a much smaller download and less memory) and Low graphics.\n- **Windows:** the `-windows-lowend.zip`. Unzip it and run `HALLWAYS (Low-End).bat`.\n- **Linux:** the `-linux-lowend.tar.gz`. Extract it and run `HALLWAYS-LowEnd/hallways-lowend.sh`.\n- **Android:** the `-android-lowend.apk`. Installs as its own app, **HALLWAYS Low-End**, next to the normal one.\n' "$notes" > notes.md
             gh release edit "$tag" -R "${{ github.repository }}" --notes-file notes.md || echo "Could not update the release notes (the files are uploaded)."
           fi

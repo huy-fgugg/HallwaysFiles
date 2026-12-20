@@ -638,7 +638,6 @@ fn shut_door_behind(
     mut pursuit: ResMut<Pursuit>,
     floor: Option<Res<Floor>>,
     run: Res<RunState>,
-    peers: Res<crate::net::Peers>,
     player: Query<&Transform, With<Player>>,
     mut doors: Query<(Entity, &mut Door)>,
     mut rt: Option<ResMut<FloorRuntime>>,
@@ -653,7 +652,7 @@ fn shut_door_behind(
     let last = pursuit.chase.1;
     let Some(r) = floor.0.room(last) else { return };
     let door_z = r.min.y - WALL_T;
-    if !door_should_shut(p.translation.z, run.vitality > 0.0, peers.0.values().map(|s| (s.p[2], s.alive)), door_z) {
+    if !door_should_shut(p.translation.z, run.vitality > 0.0, std::iter::empty(), door_z) {
         return;
     }
     let number = last + 1;

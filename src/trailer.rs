@@ -16,7 +16,6 @@ use crate::interaction::Door;
 use crate::pursuit::{Pursuit, PursuitHollow, PursuitPhase};
 use crate::surge::{SurgePhase, SurgeState};
 use crate::floor::{Floor, FloorRuntime};
-use crate::net::{NetSession, PeerState, Peers};
 use crate::player::Player;
 use crate::state::{AppState, Overlay};
 
@@ -28,8 +27,6 @@ enum Shot {
     Cutscene { id: &'static str, from: f32, to: f32 },
     /// Walk through a room toward its exit.
     Walk { pick: Pick, secs: f32 },
-    /// Walk with two teammates (online avatars) beside you.
-    Squad { secs: f32 },
     /// Pan across a choice wall of look-alike doors.
     FakeDoors { secs: f32 },
     /// A dark room by flashlight.
@@ -61,14 +58,13 @@ enum Pick {
 /// The chase shot looks back this long before turning to run.
 const LOOK_BACK: f32 = 2.3;
 
-const SHOTS: [(&str, Shot); 17] = [
+const SHOTS: [(&str, Shot); 16] = [
     ("arrival", Shot::Cutscene { id: INTRO, from: 6.5, to: 12.4 }),
     ("mirror", Shot::Mirror { secs: 3.0 }),
     ("guest_wing", Shot::Walk { pick: Pick::Room(4), secs: 3.2 }),
     ("zigzag", Shot::Route { pick: Pick::Zigzag, secs: 4.6, speed: 2.6 }),
     ("archive", Shot::Walk { pick: Pick::Room(24), secs: 3.2 }),
     ("reading_hall", Shot::Route { pick: Pick::ReadingHall, secs: 6.0, speed: 1.5 }),
-    ("squad", Shot::Squad { secs: 3.6 }),
     ("gardens", Shot::Walk { pick: Pick::Gardens, secs: 4.0 }),
     ("fake_doors", Shot::FakeDoors { secs: 3.2 }),
     ("dark", Shot::Dark { secs: 3.0 }),
@@ -133,7 +129,6 @@ fn pick_room(plan: &crate::floor::plan::FloorPlan, shot: Shot) -> Option<RoomPla
     let r = match shot {
         Shot::Walk { pick: Pick::Room(i), .. } => plan.room(i),
         Shot::Walk { pick: Pick::Gardens, .. } => plan.rooms.iter().find(|r| r.area == Area::Grounds && r.light != LightState::Dark && r.width() > 12.0),
-        Shot::Squad { .. } => plan.room(7),
         Shot::FakeDoors { .. } => plan.rooms.iter().filter(|r| !r.mimics.is_empty()).max_by_key(|r| r.mimics.len()),
         Shot::Dark { .. } => plan.rooms.iter().find(|r| r.light == LightState::Dark && r.index >= 10 && r.encounter.is_none()),
         Shot::Gallery { .. } => plan.rooms.iter().filter(|r| r.index >= 30).find(lit),
@@ -195,8 +190,6 @@ fn record(
     ),
     mut extra: (
         ResMut<crate::items::Inventory>,
-        ResMut<Peers>,
-        ResMut<NetSession>,
         ResMut<crate::ending::CutsceneAnchor>,
         Res<State<Overlay>>,
         ResMut<NextState<Overlay>>,
@@ -206,7 +199,7 @@ fn record(
 ) {
     let (pursuit, guide, surge_state, hollows, doors, wisps) = (&mut chase_kit.0, &mut chase_kit.1, &chase_kit.2, &chase_kit.3, &mut chase_kit.4, &chase_kit.5);
     let (force, chase, suppress, mood, run, hide) = (&mut world.0, &mut world.1, &mut world.2, &mut world.3, &mut world.4, &mut world.5);
-    let (inv, peers, session, anchor, overlay, next_overlay, exit) = (&mut extra.0, &mut extra.1, &mut extra.2, &mut extra.3, &extra.4, &mut extra.5, &mut extra.6);
+    let (inv, anchor, overlay, next_overlay, exit) = (&mut extra.0, &mut extra.1, &extra.2, &mut extra.3, &mut extra.4);
     let Some(floor) = floor else { return };
     let dt = time.delta_secs();
     hide.0 = true;
@@ -242,8 +235,6 @@ fn record(
             **mood = crate::world::Mood::default();
             **chase = crate::hollow::ChaseState::default();
             force.0 = None;
-            peers.0.clear();
-            **session = NetSession::default();
             inv.flashlight_on = false;
             p.crouching = false;
             suppress.0 = !matches!(shot, Shot::Cutscene { id: THE_HOLLOW, .. });
@@ -472,7 +463,6 @@ fn record(
             let (secs, done) = match shot {
                 Shot::Cutscene { to, .. } => (0.0, active.t >= to || !active.is_playing()),
                 Shot::Walk { secs, .. }
-                | Shot::Squad { secs }
                 | Shot::FakeDoors { secs }
                 | Shot::Dark { secs }
                 | Shot::Gallery { secs }
@@ -553,37 +543,6 @@ fn record(
                     Shot::Listener { .. } => rec.yaw + 0.25 * (k * std::f32::consts::PI).sin(),
                     _ => rec.yaw + (t * 0.9).sin() * 0.05,
                 };
-                if let Shot::Squad { .. } = shot {
-                    session.players = vec![
-                        crate::net::proto::PlayerInfo { id: 2, name: "Maya".into() },
-                        crate::net::proto::PlayerInfo { id: 3, name: "Theo".into() },
-                    ];
-                    let fwd = Quat::from_rotation_y(rec.yaw) * Vec3::NEG_Z;
-                    let right = Quat::from_rotation_y(rec.yaw) * Vec3::X;
-                    for (id, side, ahead, light) in [(2u8, -0.9f32, 1.6f32, true), (3, 0.9, 2.4, false)] {
-                        let at = pos + fwd * ahead + right * side;
-                        peers.0.insert(
-                            id,
-                            PeerState {
-                                p: at.to_array(),
-                                yaw: rec.yaw,
-                                pitch: 0.0,
-                                crouch: false,
-                                speed: 2.6,
-                                phase: p.bob_phase + id as f32,
-                                gesture: crate::viewmodel::Gesture::None,
-                                gt: 0.0,
-                                right: if light { Some(crate::items::ItemKind::Flashlight) } else { Some(crate::items::ItemKind::Lockpick) },
-                                left: None,
-                                light,
-                                hiding: false,
-                                alive: true,
-                                room: rec.room,
-                                skin: None,
-                            },
-                        );
-                    }
-                }
             }
             if done {
                 let line = format!("{name} {} {}", rec.first, rec.frame.saturating_sub(1));

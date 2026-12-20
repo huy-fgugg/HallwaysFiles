@@ -1,5 +1,4 @@
-//! The Play screen: solo run, host or join an online room by code, seed
-//! entry, the pre-run shop (spend banked Lumens on a starting item) and
+//! The Play screen: solo run, seed entry, the pre-run shop (spend banked Lumens on a starting item) and
 //! optional modifiers. Everything here is saved in the [`Profile`].
 
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -8,7 +7,6 @@ use bevy::prelude::*;
 
 use super::focus::{spawn_button, Focusable, MenuAction, MenuActivated};
 use crate::items::ItemKind;
-use crate::net::{NetRequest, NetSession, NetStatus, RoomReady};
 use crate::profile::{save_profile, shop_price, BuyResult, Modifier, Profile};
 use crate::rng::RunSeed;
 use crate::state::{AppState, Overlay, Screen};
@@ -18,12 +16,7 @@ use crate::theme::UiTheme;
 pub enum FieldKind {
     Name,
     Seed,
-    Code,
     AdminCode,
-    /// Admin panel: announcement text.
-    Announcement,
-    /// Admin panel: the server's admin key (hidden as you type).
-    ServerKey,
     PresetName,
     PresetSeed,
     MapName,
@@ -34,10 +27,7 @@ impl FieldKind {
         match self {
             FieldKind::Name => "YOUR NAME",
             FieldKind::Seed => "SEED",
-            FieldKind::Code => "ROOM CODE",
             FieldKind::AdminCode => "CODE",
-            FieldKind::Announcement => "MESSAGE",
-            FieldKind::ServerKey => "SERVER KEY",
             FieldKind::PresetName => "PRESET NAME",
             FieldKind::PresetSeed => "SEED",
             FieldKind::MapName => "MAP NAME",
@@ -48,10 +38,7 @@ impl FieldKind {
         match self {
             FieldKind::Name => 16,
             FieldKind::Seed => 24,
-            FieldKind::Code => 5,
             FieldKind::AdminCode => 5,
-            FieldKind::Announcement => 120,
-            FieldKind::ServerKey => 64,
             FieldKind::PresetName => 24,
             FieldKind::PresetSeed => 24,
             FieldKind::MapName => 24,
@@ -62,10 +49,7 @@ impl FieldKind {
         match self {
             FieldKind::Name => c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_'),
             FieldKind::Seed => c.is_ascii_graphic() || c == ' ',
-            FieldKind::Code => c.is_ascii_alphanumeric(),
             FieldKind::AdminCode => c.is_ascii_digit(),
-            FieldKind::Announcement => c.is_ascii_graphic() || c == ' ',
-            FieldKind::ServerKey => c.is_ascii_graphic(),
             FieldKind::PresetName => c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_'),
             FieldKind::PresetSeed => c.is_ascii_graphic() || c == ' ',
             FieldKind::MapName => c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_'),
@@ -97,28 +81,16 @@ struct BankText;
 #[derive(Component)]
 struct StatusText;
 
-/// Which online action is waiting for the server.
-#[derive(Resource, Debug, Default, PartialEq)]
-enum Pending {
-    #[default]
-    None,
-    Online,
-}
-
 pub struct PlayMenuPlugin;
 
 impl Plugin for PlayMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Typing>()
-            .init_resource::<Pending>()
             .add_systems(OnEnter(Screen::Play), spawn_play)
-            .add_systems(OnExit(Screen::Play), |mut t: ResMut<Typing>, mut p: ResMut<Pending>| {
-                t.0 = false;
-                *p = Pending::None;
-            })
+            .add_systems(OnExit(Screen::Play), |mut t: ResMut<Typing>| t.0 = false)
             .add_systems(Update, type_into_fields.run_if(|s: Option<Res<State<Screen>>>| s.is_some_and(|s| matches!(s.get(), Screen::Play | Screen::Admin | Screen::Custom))))
             .add_systems(OnExit(Screen::Admin), |mut t: ResMut<Typing>| t.0 = false)
-            .add_systems(Update, (play_actions, refresh_labels, room_ready).chain().after(type_into_fields).run_if(in_state(Screen::Play)));
+            .add_systems(Update, (play_actions, refresh_labels).chain().after(type_into_fields).run_if(in_state(Screen::Play)));
     }
 }
 
@@ -156,16 +128,12 @@ fn spawn_play(mut commands: Commands, theme: Res<UiTheme>, profile: Res<Profile>
                 // ---- Left: who / where ----
                 cols.spawn(t.panel(430.0)).with_children(|p| {
                     field_row(p, &t, FieldKind::Name, &profile.name, 0);
-                    p.spawn(t.dim_text("Click the box and type. Other players see this name over your head."));
+                    p.spawn(t.dim_text("Click the box and type. Your name goes on your achievements and best runs."));
                     field_row(p, &t, FieldKind::Seed, &profile.seed_text, 1);
                     p.spawn(t.dim_text("Leave the seed empty for a new floor every run."));
                     // First visit (default name): the name box gets the cursor instead.
                     spawn_button(p, &t, "Solo Run", MenuAction::PlaySolo, 2, profile.name != "Player");
                     spawn_button(p, &t, "Custom Floors", MenuAction::OpenCustom, 3, false);
-                    p.spawn((Text::new("ONLINE (UP TO 4 PLAYERS)"), t.font(true, t.size_small), TextColor(t.interact), Node { margin: UiRect::top(px(10)), ..default() }));
-                    spawn_button(p, &t, "Host Room", MenuAction::HostRoom, 4, false);
-                    field_row(p, &t, FieldKind::Code, "", 5);
-                    spawn_button(p, &t, "Join Room", MenuAction::JoinRoom, 6, false);
                     p.spawn((Text::new(""), t.font(false, t.size_small), TextColor(t.text_dim), StatusText, Node { max_width: px(400), ..default() }));
                     spawn_button(p, &t, "Back", MenuAction::ClosePlay, 7, false);
                 });
@@ -238,18 +206,18 @@ fn type_into_fields(
                     Key::Character(s) => {
                         for c in s.chars() {
                             if field.kind.accepts(c) && field.value.chars().count() < field.kind.max_len() {
-                                let ch = if field.kind == FieldKind::Code { c.to_ascii_uppercase() } else { c };
+                                let ch = c;
                                 field.value.push(ch);
                             }
                         }
                     }
-                    Key::Space if field.kind != FieldKind::Code && field.value.len() < field.kind.max_len() => field.value.push(' '),
+                    Key::Space if field.value.len() < field.kind.max_len() => field.value.push(' '),
                     _ => {}
                 }
             }
             for c in committed.iter().flat_map(|s| s.chars()) {
-                if (field.kind.accepts(c) || (c == ' ' && field.kind != FieldKind::Code)) && field.value.chars().count() < field.kind.max_len() {
-                    let ch = if field.kind == FieldKind::Code { c.to_ascii_uppercase() } else { c };
+                if (field.kind.accepts(c) || c == ' ') && field.value.chars().count() < field.kind.max_len() {
+                    let ch = c;
                     field.value.push(ch);
                 }
             }
@@ -258,7 +226,7 @@ fn type_into_fields(
                 FieldKind::Name if !field.value.trim().is_empty() => profile.name = field.value.clone(),
                 FieldKind::Name => {}
                 FieldKind::Seed => profile.seed_text = field.value.clone(),
-                FieldKind::Code | FieldKind::AdminCode | FieldKind::Announcement | FieldKind::ServerKey => {}
+                FieldKind::AdminCode => {}
                 FieldKind::PresetName => {
                     if let Some(ed) = editor.as_mut() {
                         ed.edit.name = field.value.clone();
@@ -281,14 +249,12 @@ fn type_into_fields(
         let shown = if field.value.is_empty() && !active {
             match field.kind {
                 FieldKind::Seed => "random".to_string(),
-                FieldKind::Code | FieldKind::AdminCode => "-----".to_string(),
-                FieldKind::Announcement => "(type a message)".to_string(),
-                FieldKind::ServerKey => "(from HALLWAYS_ADMIN_KEY)".to_string(),
+                FieldKind::AdminCode => "-----".to_string(),
                 FieldKind::PresetSeed => "random".to_string(),
                 FieldKind::Name | FieldKind::PresetName | FieldKind::MapName => String::new(),
             }
         } else {
-            let v = if matches!(field.kind, FieldKind::AdminCode | FieldKind::ServerKey) { "*".repeat(field.value.len()) } else { field.value.clone() };
+            let v = if field.kind == FieldKind::AdminCode { "*".repeat(field.value.len()) } else { field.value.clone() };
             format!("{v}{caret}")
         };
         for c in children.iter() {
@@ -336,9 +302,6 @@ fn play_actions(
     mut seed: ResMut<RunSeed>,
     mut next_app: ResMut<NextState<AppState>>,
     mut next_overlay: ResMut<NextState<Overlay>>,
-    mut net: MessageWriter<NetRequest>,
-    mut pending: ResMut<Pending>,
-    fields: Query<&TextField>,
     mut status: Query<&mut Text, With<StatusText>>,
     mut preset: ResMut<crate::presets::ActivePreset>,
 ) {
@@ -365,20 +328,6 @@ fn play_actions(
                 next_app.set(AppState::Playing);
             }
             MenuAction::OpenCustom => next_overlay.set(Overlay::Custom),
-            MenuAction::HostRoom => {
-                save_profile(&profile);
-                preset.0 = None;
-                net.write(NetRequest::Host { name: crate::profile::clean_name(&profile.name), seed: chosen_seed(&profile), preset: None });
-                *pending = Pending::Online;
-                say("Creating a room... (a sleeping free server can take up to a minute to wake up)".into());
-            }
-            MenuAction::JoinRoom => {
-                let code = fields.iter().find(|f| f.kind == FieldKind::Code).map(|f| f.value.clone()).unwrap_or_default();
-                save_profile(&profile);
-                net.write(NetRequest::Join { name: crate::profile::clean_name(&profile.name), code });
-                *pending = Pending::Online;
-                say("Joining...".into());
-            }
             MenuAction::Buy(kind) => match profile.buy(kind) {
                 BuyResult::Bought => {
                     save_profile(&profile);
@@ -405,11 +354,9 @@ fn play_actions(
 #[allow(clippy::type_complexity)]
 fn refresh_labels(
     profile: Res<Profile>,
-    session: Res<NetSession>,
-    pending: Res<Pending>,
     buys: Query<(&BuyLabel, &Children)>,
     mods: Query<(&ModLabel, &Children)>,
-    mut texts: ParamSet<(Query<&mut Text>, Query<&mut Text, With<BankText>>, Query<&mut Text, With<StatusText>>)>,
+    mut texts: ParamSet<(Query<&mut Text>, Query<&mut Text, With<BankText>>)>,
 ) {
     let loadout: Vec<&str> = profile.loadout.iter().map(|k| item_name(*k)).collect();
     let bank = format!(
@@ -441,30 +388,6 @@ fn refresh_labels(
             set(*c, format!("{on} {}: {}  (+{:.0}%)", m.0.name().to_uppercase(), m.0.blurb(), m.0.bonus() * 100.0), &mut q);
         }
     }
-    if *pending == Pending::Online {
-        if let NetStatus::Error(e) = &session.status {
-            for mut t in &mut texts.p2() {
-                if t.0 != *e {
-                    t.0 = e.clone();
-                }
-            }
-        }
-    }
-}
-
-pub fn room_ready(
-    mut ready: MessageReader<RoomReady>,
-    mut preset: ResMut<crate::presets::ActivePreset>,
-    mut seed: ResMut<RunSeed>,
-    mut next_app: ResMut<NextState<AppState>>,
-    mut next_overlay: ResMut<NextState<Overlay>>,
-) {
-    if let Some(r) = ready.read().last() {
-        *seed = RunSeed(r.seed);
-        preset.0 = r.preset.clone();
-        next_overlay.set(Overlay::None);
-        next_app.set(AppState::Playing);
-    }
 }
 
 #[cfg(test)]
@@ -473,11 +396,10 @@ mod tests {
 
     #[test]
     fn fields_filter_input() {
-        assert!(FieldKind::Code.accepts('a'));
-        assert!(!FieldKind::Code.accepts('-'));
+        assert!(FieldKind::AdminCode.accepts('5'));
+        assert!(!FieldKind::AdminCode.accepts('a'));
         assert!(!FieldKind::Name.accepts('<'));
         assert!(FieldKind::Seed.accepts('!'));
-        assert_eq!(FieldKind::Code.max_len(), crate::net::proto::CODE_LEN);
     }
 
     #[test]

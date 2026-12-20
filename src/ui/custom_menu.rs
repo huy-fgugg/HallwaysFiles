@@ -1,12 +1,11 @@
 //! Custom Floors screen: pick a preset (built-in or one of your `.hallways`
-//! files), tweak it, save as many as you like, and play it solo or online.
+//! files), tweak it, save as many as you like, and play it.
 
 use bevy::prelude::*;
 
 use super::focus::{spawn_button, MenuAction, MenuActivated};
 use super::play_menu::{field_row, random_seed, FieldKind, TextField};
 use crate::floor::plan::Area;
-use crate::net::NetRequest;
 use crate::presets::{self, ActivePreset, Entry, Preset, PresetField, ENTITY_NAMES};
 use crate::rng::RunSeed;
 use crate::state::{AppState, Overlay, Screen};
@@ -53,7 +52,7 @@ pub struct CustomMenuPlugin;
 impl Plugin for CustomMenuPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(Screen::Custom), (open_editor, spawn_screen).chain())
-            .add_systems(Update, (custom_actions, refresh, super::play_menu::room_ready).chain().run_if(in_state(Screen::Custom)));
+            .add_systems(Update, (custom_actions, refresh).chain().run_if(in_state(Screen::Custom)));
     }
 }
 
@@ -119,7 +118,6 @@ fn spawn_screen(mut commands: Commands, theme: Res<UiTheme>) {
             root.spawn(Node { column_gap: px(10), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, max_width: px(900), row_gap: px(8), ..default() }).with_children(|row| {
                 for (i, (label, action)) in [
                     ("Play Solo", MenuAction::PresetPlay),
-                    ("Host Room", MenuAction::PresetHost),
                     ("Save", MenuAction::PresetSave),
                     ("Save As New", MenuAction::PresetSaveNew),
                     ("Delete", MenuAction::PresetDelete),
@@ -146,8 +144,6 @@ fn custom_actions(
     mut seed: ResMut<RunSeed>,
     mut next_app: ResMut<NextState<AppState>>,
     mut next_overlay: ResMut<NextState<Overlay>>,
-    mut net: MessageWriter<NetRequest>,
-    profile: Res<crate::profile::Profile>,
 ) {
     let mut say = |s: String| {
         for mut t in &mut status {
@@ -216,12 +212,6 @@ fn custom_actions(
                 next_overlay.set(Overlay::None);
                 next_app.set(AppState::Playing);
             }
-            MenuAction::PresetHost => {
-                let p = ed.edit.clone().sanitized();
-                let s = if p.seed.trim().is_empty() { random_seed() } else { RunSeed::from_text(&p.seed).0 };
-                net.write(NetRequest::Host { name: crate::profile::clean_name(&profile.name), seed: s, preset: Some(p) });
-                say("Creating a room... (a sleeping free server can take up to a minute to wake up)".into());
-            }
             _ => {}
         }
     }
@@ -238,8 +228,6 @@ fn refresh(
         Query<(&EntityLabel, &Children)>,
         Query<&mut Text>,
     )>,
-    session: Res<crate::net::NetSession>,
-    status_ids: Query<Entity, With<CustomStatus>>,
 ) {
     if ed.refresh_fields {
         ed.refresh_fields = false;
@@ -280,15 +268,6 @@ fn refresh(
         if let Ok(mut t) = q.get_mut(e) {
             if t.0 != s {
                 t.0 = s;
-            }
-        }
-    }
-    if let crate::net::NetStatus::Error(e) = &session.status {
-        for id in &status_ids {
-            if let Ok(mut t) = q.get_mut(id) {
-                if !t.0.contains(e.as_str()) && t.0.starts_with("Creating") {
-                    t.0 = e.clone();
-                }
             }
         }
     }
