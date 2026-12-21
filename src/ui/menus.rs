@@ -111,6 +111,10 @@ fn spawn_main_menu(mut commands: Commands, theme: Res<UiTheme>, seed: Res<RunSee
                 ];
                 let mut i = 0;
                 for (g, (heading, items)) in groups.into_iter().enumerate() {
+                    // the browser version has no Quit (a web page can't close itself)
+                    if cfg!(target_arch = "wasm32") && items.iter().any(|(_, a)| *a == MenuAction::Quit) {
+                        continue;
+                    }
                     if g > 0 {
                         col.spawn(Node { height: px(14), ..default() });
                     }

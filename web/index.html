@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05070a">
+<title>HALLWAYS</title>
+<link rel="icon" href="icon.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #05070a; color: #d9dde3; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; }
+  body { font: 15px/1.45 "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; }
+  #wrap { position: fixed; inset: 0; }
+  #hallways { display: block; width: 100%; height: 100%; outline: none; }
+  .layer { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; background: radial-gradient(ellipse at center, #0d1117 0%, #05070a 70%); z-index: 5; }
+  .layer[hidden] { display: none; }
+  h1 { margin: 0; font-size: clamp(30px, 7vw, 64px); letter-spacing: .35em; font-weight: 600; text-indent: .35em; color: #e8ecf1; }
+  .sub { margin: 0; color: #8b95a3; max-width: 34em; }
+  .bar { width: min(420px, 80vw); height: 6px; border-radius: 3px; background: #1a2029; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #6b7f99, #c9d4e3); transition: width .2s; }
+  button { font: inherit; color: #05070a; background: #d9dde3; border: 0; border-radius: 999px; padding: 12px 30px; font-weight: 600; letter-spacing: .12em; cursor: pointer; }
+  button:hover, button:focus-visible { background: #fff; outline: 2px solid #8aa4c8; outline-offset: 3px; }
+  .ghost { background: transparent; color: #d9dde3; border: 1px solid #3a4452; }
+  .small { font-size: 12px; color: #6d7785; }
+  pre { max-width: min(760px, 92vw); max-height: 30vh; overflow: auto; text-align: left; background: #0d1117; border: 1px solid #262e3a; border-radius: 8px; padding: 12px; font-size: 12px; white-space: pre-wrap; color: #c9a3a3; }
+  #fs { position: fixed; right: 10px; bottom: 34px; z-index: 4; padding: 5px 11px; font-size: 11px; opacity: .35; }
+  #fs:hover { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="hallways" tabindex="0" aria-label="HALLWAYS game"></canvas></div>
+<button id="fs" class="ghost" type="button" hidden title="Full screen (Esc leaves it)">⛶ Full screen</button>
+
+<div class="layer" id="loading" role="status" aria-live="polite">
+  <h1>HALLWAYS</h1>
+  <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+  <p class="sub" id="loadtext">Loading…</p>
+</div>
+
+<div class="layer" id="start" hidden>
+  <h1>HALLWAYS</h1>
+  <button id="play" type="button">▶ PLAY</button>
+  <p class="sub" id="hint">Click the game to look around with the mouse. <b>Esc</b> lets go of the mouse.</p>
+  <p class="small" id="note"></p>
+</div>
+
+<div class="layer" id="crash" hidden role="alert">
+  <h1>HALLWAYS</h1>
+  <p class="sub" id="crashtext">The game stopped working.</p>
+  <pre id="crashlog" hidden></pre>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+    <button id="reload" type="button">↻ Reload</button>
+    <button id="reloadlow" class="ghost" type="button">🐢 Reload on low graphics</button>
+  </div>
+  <p class="small">Your progress and settings are saved in this browser.</p>
+</div>
+
+<script>
+// While a run is being built the page is busy for a moment, and with the mouse locked Chrome can
+// pile up millions of tiny "the mouse moved" steps into one event. The game turns each one into an
+// event of its own, which once ran it out of memory. The newest 64 are plenty for mouse look.
+(() => {
+  const P = window.PointerEvent && PointerEvent.prototype;
+  const all = P && P.getCoalescedEvents;
+  if (!all) return;
+  P.getCoalescedEvents = function () {
+    const list = all.call(this);
+    return list.length > 64 ? list.slice(-64) : list;
+  };
+})();
+
+// Browsers only let a page make sound after a click or key press: wake every
+// audio the game made once the player presses something.
+(() => {
+  const made = [];
+  for (const name of ["AudioContext", "webkitAudioContext"]) {
+    const Real = window[name];
+    if (!Real) continue;
+    window[name] = new Proxy(Real, { construct(T, args) { const c = new T(...args); made.push(c); return c; } });
+  }
+  const wake = () => made.forEach((c) => c.state !== "running" && c.resume().catch(() => {}));
+  for (const ev of ["pointerdown", "keydown", "touchend"]) addEventListener(ev, wake, { capture: true });
+  window.__hallwaysWakeAudio = wake;
+})();
+</script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+// the Low-End Edition's page: the game reads "lowend" from the address
+if (document.documentElement.hasAttribute("data-lowend") && !params.has("lowend")) {
+  params.set("lowend", "1");
+  history.replaceState(null, "", `${location.pathname}?${params}${location.hash}`);
+}
+const phone = navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|iPod|Mobile|Macintosh/.test(navigator.userAgent);
+const embedded = window.top !== window;
+
+// the WebAssembly can't run here at all (very old browser, or WebGL2 switched off)
+const gl = (() => { try { return !!document.createElement("canvas").getContext("webgl2"); } catch { return false; } })();
+if (typeof WebAssembly !== "object" || !gl) {
+  $("loading").hidden = true;
+  $("crash").hidden = false;
+  $("crashtext").textContent = !gl
+    ? "This browser can't show 3D graphics (WebGL2 is off or not supported). Try an up-to-date Chrome, Edge, Firefox or Safari — or download the game instead."
+    : "This browser can't run the game. Try an up-to-date Chrome, Edge, Firefox or Safari.";
+  $("reloadlow").hidden = true;
+  throw new Error("unsupported");
+}
+
+const crash = (msg) => {
+  $("loading").hidden = true;
+  $("start").hidden = true;
+  $("crash").hidden = false;
+  if (msg) { $("crashlog").hidden = false; $("crashlog").textContent = String(msg).slice(0, 4000); }
+};
+document.addEventListener("hallways-crash", (e) => crash(e.detail));
+$("reload").onclick = () => location.reload();
+$("reloadlow").onclick = () => { params.set("graphics", "low"); location.search = params.toString(); };
+
+// the game's .wasm, with a progress bar while it downloads
+async function fetchWasm(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Couldn't download the game (${res.status}).`);
+  const total = Number(res.headers.get("content-length")) || 0;
+  if (!res.body || !total) return res;
+  let got = 0;
+  const reader = res.body.getReader();
+  const stream = new ReadableStream({
+    async pull(ctrl) {
+      const { done, value } = await reader.read();
+      if (done) return ctrl.close();
+      got += value.byteLength;
+      $("bar").style.width = `${Math.min(100, (got / total) * 100).toFixed(1)}%`;
+      $("loadtext").textContent = `Loading… ${(got / 1048576).toFixed(0)} / ${(total / 1048576).toFixed(0)} MB`;
+      ctrl.enqueue(value);
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "application/wasm" } });
+}
+
+// The game starts after a click: that's what lets it play sound and take the mouse.
+await new Promise((go) => {
+  $("loading").hidden = true;
+  $("start").hidden = false;
+  if (phone) $("hint").textContent = "Turn your phone sideways. Drag to look around; the buttons on screen move, sprint and use things.";
+  $("note").textContent = params.has("lowend") ? "🐢 Low-end version" : "";
+  $("play").focus();
+  $("play").onclick = () => go();
+});
+$("start").hidden = true;
+$("loading").hidden = false;
+window.__hallwaysWakeAudio?.();
+if (phone && !embedded) document.documentElement.requestFullscreen?.().catch(() => {});
+
+document.addEventListener("hallways-ready", () => {
+  $("bar").style.width = "100%";
+  $("loading").hidden = true;
+  $("fs").hidden = !document.fullscreenEnabled || embedded; // (a website has its own full-screen button)
+  $("hallways").focus();
+});
+// 🗺 Map Builder: Export downloads the map; Import picks a map file and keeps it with your maps
+document.addEventListener("hallways-download", (e) => {
+  const at = e.detail.indexOf("\n");
+  const name = e.detail.slice(0, at).replace(/[\\/:*?"<>|]/g, "_") || "map.hallwaysmap";
+  const url = URL.createObjectURL(new Blob([e.detail.slice(at + 1)], { type: "application/octet-stream" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+});
+const picker = Object.assign(document.createElement("input"), { type: "file", accept: ".hallwaysmap,.hallways", hidden: true, multiple: true });
+document.body.append(picker);
+picker.onchange = async () => {
+  for (const f of picker.files) {
+    if (!/\.(hallwaysmap|hallways)$/i.test(f.name) || f.size > 400000) continue;
+    try { localStorage.setItem(`hallways:/hallways/.hallways/${f.name.replace(/[\\/]/g, "_")}`, await f.text()); } catch {}
+  }
+  picker.value = "";
+  $("hallways").focus();
+};
+document.addEventListener("hallways-pick-map", () => picker.click());
+// the page's ⛶ button stays out of the way while playing (the mouse is the game's then)
+document.addEventListener("pointerlockchange", () => { $("fs").style.visibility = document.pointerLockElement ? "hidden" : ""; });
+$("fs").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $("wrap").requestFullscreen?.().catch(() => {}));
+$("hallways").addEventListener("contextmenu", (e) => e.preventDefault());
+
+try {
+  $("loadtext").textContent = "Loading…";
+  const { default: init } = await import("./hallways.js");
+  await init({ module_or_path: fetchWasm("./hallways_bg.wasm") });
+} catch (e) {
+  // Bevy's window loop takes over the page by throwing this on purpose; it isn't a crash.
+  if (!String(e?.message || e).includes("Using exceptions for control flow")) {
+    console.error(e);
+    crash(e?.message || e);
+  }
+}
+</script>
+</body>
+</html>

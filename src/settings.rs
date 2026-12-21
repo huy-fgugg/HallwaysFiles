@@ -51,7 +51,12 @@ impl Graphics {
     /// Start-up override so a game that crashes on launch can still be opened:
     /// `hallways --low` or `HALLWAYS_GRAPHICS=low`.
     pub fn startup_override() -> Option<Self> {
-        std::env::args().skip(1).find_map(|a| Graphics::parse(&a)).or_else(|| std::env::var("HALLWAYS_GRAPHICS").ok().and_then(|v| Graphics::parse(&v)))
+        std::env::args()
+            .skip(1)
+            .find_map(|a| Graphics::parse(&a))
+            .or_else(|| std::env::var("HALLWAYS_GRAPHICS").ok().and_then(|v| Graphics::parse(&v)))
+            // browser version: `?graphics=low` in the page address
+            .or_else(|| crate::disk::page_value("graphics").and_then(|v| Graphics::parse(&v.to_ascii_lowercase())))
     }
 }
 
@@ -156,6 +161,10 @@ pub fn config_dir() -> PathBuf {
     if let Some(p) = bevy::android::ANDROID_APP.get().and_then(|a| a.internal_data_path()) {
         return p.join("hallways");
     }
+    // Browser: saves live in the page's local storage under this name.
+    if cfg!(target_arch = "wasm32") {
+        return PathBuf::from("/hallways");
+    }
     // iPhone/iPad: the app's own Library folder inside its sandbox.
     #[cfg(target_os = "ios")]
     if let Some(home) = std::env::var_os("HOME") {
@@ -175,7 +184,7 @@ pub fn config_dir() -> PathBuf {
 
 /// True once settings have been saved at least once (first launch = false).
 pub fn settings_file_exists() -> bool {
-    settings_path().is_file()
+    crate::disk::is_file(&settings_path())
 }
 
 fn settings_path() -> PathBuf {
@@ -183,23 +192,16 @@ fn settings_path() -> PathBuf {
 }
 
 pub fn load_settings() -> Settings {
-    match std::fs::read_to_string(settings_path()) {
+    match crate::disk::read_to_string(&settings_path()) {
         Ok(text) => Settings::from_ron(&text),
         Err(_) => Settings::default(),
     }
 }
 
 pub fn save_settings(settings: &Settings) {
-    let path = settings_path();
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    // Write to a temp file then rename, so a crash mid-write can't corrupt settings.
-    let tmp = path.with_extension("ron.tmp");
-    if std::fs::write(&tmp, settings.to_ron()).is_ok() {
-        if let Err(err) = std::fs::rename(&tmp, &path) {
-            warn!("could not save settings: {err}");
-        }
+    // Written to a temp file then renamed, so a crash mid-write can't corrupt settings.
+    if let Err(err) = crate::disk::write_safely(&settings_path(), &settings.to_ron()) {
+        warn!("could not save settings: {err}");
     }
 }
 
@@ -210,7 +212,7 @@ impl Plugin for SettingsPlugin {
         let mut settings = load_settings();
         // First launch on a phone or the Low-End Edition: Low graphics (the
         // renderer was already set up for it in `app::run`).
-        if !settings_file_exists() && (cfg!(any(target_os = "android", target_os = "ios")) || crate::lowend::enabled()) {
+        if !settings_file_exists() && (crate::disk::touch_device() || cfg!(target_arch = "wasm32") || crate::lowend::enabled()) {
             settings.graphics = Graphics::Low;
         }
         app.insert_resource(settings)

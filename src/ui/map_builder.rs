@@ -110,6 +110,7 @@ fn open_from_menus(mut reader: MessageReader<MenuActivated>, mut next: ResMut<Ne
 }
 
 /// Where Export puts a copy: your Downloads folder if there is one.
+#[cfg(not(target_arch = "wasm32"))]
 fn downloads_dir() -> Option<PathBuf> {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     let d = PathBuf::from(home).join("Downloads");
@@ -123,7 +124,7 @@ fn import_file(src: &Path) -> Result<PathBuf, String> {
     if ext != MAP_EXTENSION && ext != presets::EXTENSION {
         return Err(format!("{} isn't a .{MAP_EXTENSION} file", src.display()));
     }
-    let text = std::fs::read_to_string(src).map_err(|e| e.to_string())?;
+    let text = crate::disk::read_to_string(src).or_else(|_| std::fs::read_to_string(src)).map_err(|e| e.to_string())?;
     let p = Preset::from_ron(&text).ok_or_else(|| "That file isn't a HALLWAYS map (it may be damaged).".to_string())?;
     presets::save(&presets::presets_dir(), &p).map_err(|e| e.to_string())
 }
@@ -253,7 +254,7 @@ fn builder_actions(
                 if let Some(old) = ed.open.and_then(|i| ed.files.get(i)).map(|(path, _)| path.clone())
                     && old.file_name().map(|f| f.to_string_lossy().to_string()) != Some(presets::file_name_for(&p))
                 {
-                    let _ = std::fs::remove_file(old);
+                    let _ = crate::disk::remove_file(&old);
                 }
                 match presets::save(&presets::presets_dir(), &p) {
                     Ok(path) => {
@@ -261,6 +262,13 @@ fn builder_actions(
                         ed.open = ed.files.iter().position(|(f, _)| *f == path);
                         ed.map = p.clone();
                         let mut msg = format!("Saved \"{}\".", p.name);
+                        #[cfg(target_arch = "wasm32")]
+                        if *a == MenuAction::MapExport {
+                            let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+                            crate::web::download(&file, &p.to_ron());
+                            msg = format!("Downloaded \"{file}\"  -  open HALLWAYS on another computer or browser and Import it there.");
+                        }
+                        #[cfg(not(target_arch = "wasm32"))]
                         if *a == MenuAction::MapExport {
                             let file = path.file_name().map(PathBuf::from).unwrap_or_default();
                             match downloads_dir().map(|d| d.join(&file)) {
@@ -273,6 +281,14 @@ fn builder_actions(
                     Err(e) => status = Some(format!("Couldn't save: {e}")),
                 }
             }
+            #[cfg(target_arch = "wasm32")]
+            MenuAction::MapImport => {
+                // Browser: pick a file; it's saved with your maps (the list refreshes on the next Import).
+                crate::web::pick_map_file();
+                ed.reload();
+                status = Some(format!("Choose a .{MAP_EXTENSION} file. It's added to your maps - press Import again to see it in the list."));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             MenuAction::MapImport => {
                 // Anything new in Downloads comes in; then the folder opens for the rest.
                 let mut n = 0;
@@ -283,7 +299,7 @@ fn builder_actions(
                     for e in rd.flatten() {
                         let path = e.path();
                         if path.extension().is_some_and(|x| x.eq_ignore_ascii_case(MAP_EXTENSION))
-                            && !presets::presets_dir().join(path.file_name().unwrap_or_default()).exists()
+                            && !crate::disk::is_file(&presets::presets_dir().join(path.file_name().unwrap_or_default()))
                             && let Ok(p) = import_file(&path)
                         {
                             n += 1;
@@ -303,6 +319,11 @@ fn builder_actions(
                     format!("No new maps in Downloads. Drop a .{MAP_EXTENSION} file on the game window, or put it in {}", presets::presets_dir().display())
                 });
             }
+            #[cfg(target_arch = "wasm32")]
+            MenuAction::MapFolder => {
+                status = Some("In the browser, your maps are kept in this browser. Use Export to download one as a file.".into());
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             MenuAction::MapFolder => {
                 let dir = presets::presets_dir();
                 presets::open_folder(&dir);
@@ -311,7 +332,7 @@ fn builder_actions(
             MenuAction::MapDeleteFile => {
                 if let Some(i) = ed.open {
                     if let Some((path, _)) = ed.files.get(i).cloned() {
-                        let _ = std::fs::remove_file(path);
+                        let _ = crate::disk::remove_file(&path);
                     }
                     ed.reload();
                     ed.open = None;

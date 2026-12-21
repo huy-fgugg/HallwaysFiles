@@ -131,6 +131,13 @@
 - [x] Fix: narrow Atrium halls were nearly blocked by columns
 - [x] Three more full-floor autopilot runs; the last one clean from the lift to Door 100
 
+## 1.3.1
+- [x] Browser version: HALLWAYS runs in a web page (WebAssembly + WebGL2) with the same menus, runs, settings and achievements; progress and settings are kept in the browser
+- [x] Each release adds `hallways-VERSION-web.zip` and a Low-End `hallways-VERSION-web-lowend.zip`: upload either to a website that hosts web games (index.html at the top; files are stored, not compressed, so a site can serve them straight from the .zip)
+- [x] In the browser: a PLAY screen to start sound, a loading bar, a full-screen button, an error screen with "Reload on low graphics", phones get touch controls, and Map Builder export/import use downloads and a file picker
+- [x] Browser textures are at most 512 px (256 px in the Low-End one) so the game fits in a browser's memory; about 260 MB in a run
+- [x] Fix: Chrome could pile up millions of mouse-move steps while a run was being built with the mouse locked, running the page out of memory
+
 ## 1.3.0
 - [x] Multiplayer removed: HALLWAYS is single-player. Gone: Host Room / Join Room (Play menu, Custom Floors, Map Builder), room codes, the room server, peer-to-peer links, host handover and votes, other players' characters and name tags, join/leave pop-ups, the TEAM PLAYER / FULL HOUSE / LEFT BEHIND achievements, and the admin panel's player list, kick, announcements and server tools
 - [x] The admin panel keeps item spawning and kill / revive / scare / +50 Lumens for yourself

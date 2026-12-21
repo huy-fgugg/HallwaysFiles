@@ -19,6 +19,8 @@ pub fn enabled() -> bool {
     *ON.get_or_init(|| {
         std::env::args().skip(1).any(|a| a.eq_ignore_ascii_case("--lowend"))
             || std::env::var_os("HALLWAYS_LOWEND").is_some_and(|v| v != "0")
+            // browser version: `?lowend=1` in the page address
+            || crate::disk::page_flag("lowend")
             || crate::music::asset_root().join(MARKER).is_file()
             // Android: the marker ships inside the low-end APK.
             || crate::music::apk_has(MARKER)

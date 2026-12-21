@@ -10,6 +10,7 @@ pub mod avatar;
 pub mod capture;
 pub mod cutscene;
 pub mod data;
+pub mod disk;
 pub mod encounters;
 pub mod ending;
 pub mod floor;
@@ -48,6 +49,8 @@ pub mod trailer;
 pub mod ui;
 pub mod viewmodel;
 pub mod weather;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 pub mod world;
 
 use bevy::prelude::*;

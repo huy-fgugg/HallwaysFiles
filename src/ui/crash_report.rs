@@ -38,9 +38,9 @@ fn show_once(mut commands: Commands, theme: Res<UiTheme>, mut shown: Local<bool>
     *shown = true;
     let dir = config_dir();
     let path = dir.join("crash.log");
-    let Ok(log) = std::fs::read_to_string(&path) else { return };
+    let Ok(log) = crate::disk::read_to_string(&path) else { return };
     // Keep it as the last crash, but don't show it again.
-    let _ = std::fs::rename(&path, dir.join("crash_last.log"));
+    let _ = crate::disk::rename(&path, &dir.join("crash_last.log"));
     let t = theme.clone();
     commands
         .spawn((t.screen_root(true), GlobalZIndex(200), CrashPanel, Name::new("Crash report")))

@@ -176,7 +176,7 @@ fn custom_actions(
                 } else if let Some(old) = ed.list[ed.index].path.clone() {
                     // Renamed: replace the old file.
                     if old.file_name().map(|f| f.to_string_lossy().to_string()) != Some(presets::file_name_for(&p)) {
-                        let _ = std::fs::remove_file(old);
+                        let _ = crate::disk::remove_file(&old);
                     }
                 }
                 match presets::save(&dir, &p) {
@@ -193,7 +193,7 @@ fn custom_actions(
             }
             MenuAction::PresetDelete => {
                 if let Some(path) = ed.list[ed.index].path.clone() {
-                    let _ = std::fs::remove_file(&path);
+                    let _ = crate::disk::remove_file(&path);
                     let i = ed.index.saturating_sub(1);
                     *ed = CustomEditor::load(i);
                     say("Deleted.".into());

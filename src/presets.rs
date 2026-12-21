@@ -566,7 +566,7 @@ pub fn builtin() -> Vec<Preset> {
 
 /// The `.hallways` folder in your home folder.
 pub fn presets_dir() -> PathBuf {
-    if cfg!(any(target_os = "android", target_os = "ios")) {
+    if cfg!(any(target_os = "android", target_os = "ios", target_arch = "wasm32")) {
         return crate::settings::config_dir().join(".hallways");
     }
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -583,12 +583,12 @@ pub struct Entry {
 /// Built-ins first, then every readable `.hallways` file in `dir`, A–Z.
 pub fn load_all(dir: &Path) -> Vec<Entry> {
     let mut list: Vec<Entry> = builtin().into_iter().map(|preset| Entry { preset, path: None }).collect();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION) || x.eq_ignore_ascii_case(crate::mapfile::MAP_EXTENSION))).collect())
+    let mut files: Vec<PathBuf> = crate::disk::list_dir(dir)
+        .map(|rd| rd.into_iter().filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION) || x.eq_ignore_ascii_case(crate::mapfile::MAP_EXTENSION))).collect())
         .unwrap_or_default();
     files.sort();
     for path in files {
-        if let Some(preset) = std::fs::read_to_string(&path).ok().and_then(|t| Preset::from_ron(&t)) {
+        if let Some(preset) = crate::disk::read_to_string(&path).ok().and_then(|t| Preset::from_ron(&t)) {
             list.push(Entry { preset, path: Some(path) });
         } else {
             warn!("skipping unreadable preset {}", path.display());
@@ -609,9 +609,9 @@ pub fn file_name_for(p: &Preset) -> String {
 
 /// Writes the preset as `<name>.hallways` in `dir`; returns the path.
 pub fn save(dir: &Path, p: &Preset) -> std::io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
+    crate::disk::create_dir_all(dir)?;
     let path = dir.join(file_name_for(p));
-    std::fs::write(&path, p.to_ron())?;
+    crate::disk::write(&path, &p.to_ron())?;
     Ok(path)
 }
 
@@ -627,13 +627,15 @@ pub fn unique_name(list: &[Entry], base: &str) -> String {
 
 /// Opens the presets folder in the system file browser.
 pub fn open_folder(dir: &Path) {
-    let _ = std::fs::create_dir_all(dir);
+    let _ = crate::disk::create_dir_all(dir);
     #[cfg(target_os = "windows")]
     let cmd = "explorer";
     #[cfg(target_os = "macos")]
     let cmd = "open";
     #[cfg(all(unix, not(target_os = "macos")))]
     let cmd = "xdg-open";
+    // (the browser version has no folders to open)
+    #[cfg(not(target_arch = "wasm32"))]
     let _ = std::process::Command::new(cmd).arg(dir).spawn();
 }
 

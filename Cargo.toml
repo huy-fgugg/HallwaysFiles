@@ -1,12 +1,20 @@
 [package]
 name = "hallways"
-version = "1.3.0"
+version = "1.3.1"
 edition = "2024"
 
 [dependencies]
 bevy = { version = "0.20.1", features = ["wav", "jpeg", "mp3"] }
 ron = "0.12.3"
 serde = { version = "1.0.229", features = ["derive"] }
+
+# 🌐 The browser version (WebAssembly + WebGL2): saves in local storage, the page's address for options.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { version = "0.20.1", features = ["wav", "jpeg", "mp3", "web"] }
+web-sys = { version = "0.3", features = ["Window", "Storage", "Location", "Navigator", "Document", "Element", "HtmlElement", "CustomEvent", "CustomEventInit", "EventTarget"] }
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
 
 [profile.dev]
 opt-level = 1
@@ -21,4 +29,10 @@ debug = false
 [profile.release]
 codegen-units = 1
 lto = "thin"
+
+# 🌐 The browser version (web/build.sh): like release, without debug info or symbol names.
+[profile.web]
+inherits = "release"
+# only debug info: wasm-bindgen needs the target_features section (web/strip_names.py drops the names)
+strip = "debuginfo"
 

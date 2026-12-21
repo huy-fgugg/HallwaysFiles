@@ -199,10 +199,10 @@ fn profile_path() -> std::path::PathBuf {
 
 pub fn load_profile() -> Profile {
     let path = profile_path();
-    match std::fs::read_to_string(&path) {
+    match crate::disk::read_to_string(&path) {
         Ok(text) => Profile::from_ron(&text).unwrap_or_else(|| {
             warn!("profile unreadable; starting fresh (old file kept as profile.bad.ron)");
-            let _ = std::fs::copy(&path, path.with_extension("bad.ron"));
+            let _ = crate::disk::copy(&path, &path.with_extension("bad.ron"));
             Profile::default()
         }),
         Err(_) => Profile::default(),
@@ -213,15 +213,8 @@ pub fn save_profile(p: &Profile) {
     if std::env::var_os("HALLWAYS_CAPTURE").is_some() {
         return; // QA runs never touch the real save
     }
-    let path = profile_path();
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let tmp = path.with_extension("ron.tmp");
-    if std::fs::write(&tmp, p.to_ron()).is_ok() {
-        if let Err(err) = std::fs::rename(&tmp, &path) {
-            warn!("could not save profile: {err}");
-        }
+    if let Err(err) = crate::disk::write_safely(&profile_path(), &p.to_ron()) {
+        warn!("could not save profile: {err}");
     }
 }
 
