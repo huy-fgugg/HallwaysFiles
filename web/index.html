@@ -112,6 +112,12 @@ const crash = (msg) => {
   if (msg) { $("crashlog").hidden = false; $("crashlog").textContent = String(msg).slice(0, 4000); }
 };
 document.addEventListener("hallways-crash", (e) => crash(e.detail));
+// 🏆 played on YusufzaiTube: the game's scores go on the site's leaderboards ("far 47", "wins 2", "lumens 310")
+document.addEventListener("hallways-score", (e) => {
+  const [board, value] = String(e.detail).split(" ");
+  const yt = window.YusufzaiTube;
+  if (yt && typeof yt.submitScore === "function") Promise.resolve(yt.submitScore(Number(value), board)).catch(() => {});
+});
 $("reload").onclick = () => location.reload();
 $("reloadlow").onclick = () => { params.set("graphics", "low"); location.search = params.toString(); };
 

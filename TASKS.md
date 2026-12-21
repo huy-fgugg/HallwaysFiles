@@ -131,6 +131,9 @@
 - [x] Fix: narrow Atrium halls were nearly blocked by columns
 - [x] Three more full-floor autopilot runs; the last one clean from the lift to Door 100
 
+## 1.3.2
+- [x] YusufzaiTube leaderboards: played on YusufzaiTube, the browser version sends your farthest door, the times you've beaten the game and the Lumens you have now (each when it changes)
+
 ## 1.3.1
 - [x] Browser version: HALLWAYS runs in a web page (WebAssembly + WebGL2) with the same menus, runs, settings and achievements; progress and settings are kept in the browser
 - [x] The browser version is the **YusufzaiTube edition**: its own release, `vVERSION-yusufzaitube` (workflow `yusufzaitube.yml`, "[yusufzaitube]" in a commit message), with only `hallways-VERSION-web.zip` and the Low-End `hallways-VERSION-web-lowend.zip` (index.html at the top; files stored, not compressed, so the site serves them straight from the .zip). The normal release stays the installers
