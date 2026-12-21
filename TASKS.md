@@ -133,7 +133,7 @@
 
 ## 1.3.1
 - [x] Browser version: HALLWAYS runs in a web page (WebAssembly + WebGL2) with the same menus, runs, settings and achievements; progress and settings are kept in the browser
-- [x] Each release adds `hallways-VERSION-web.zip` and a Low-End `hallways-VERSION-web-lowend.zip`: upload either to a website that hosts web games (index.html at the top; files are stored, not compressed, so a site can serve them straight from the .zip)
+- [x] The browser version is the **YusufzaiTube edition**: its own release, `vVERSION-yusufzaitube` (workflow `yusufzaitube.yml`, "[yusufzaitube]" in a commit message), with only `hallways-VERSION-web.zip` and the Low-End `hallways-VERSION-web-lowend.zip` (index.html at the top; files stored, not compressed, so the site serves them straight from the .zip). The normal release stays the installers
 - [x] In the browser: a PLAY screen to start sound, a loading bar, a full-screen button, an error screen with "Reload on low graphics", phones get touch controls, and Map Builder export/import use downloads and a file picker
 - [x] Browser textures are at most 512 px (256 px in the Low-End one) so the game fits in a browser's memory; about 260 MB in a run
 - [x] Fix: Chrome could pile up millions of mouse-move steps while a run was being built with the mouse locked, running the page out of memory

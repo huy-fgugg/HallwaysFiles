@@ -149,7 +149,16 @@ fn spawn_main_menu(mut commands: Commands, theme: Res<UiTheme>, seed: Res<RunSee
             })
             .with_children(|footer| {
                 footer.spawn(theme.dim_text(format!("SEED {}", seed.display())));
-                footer.spawn(theme.dim_text(format!("v{}{}", env!("CARGO_PKG_VERSION"), if crate::lowend::enabled() { "  LOW-END EDITION" } else { "" })));
+                footer.spawn(theme.dim_text(format!(
+                    "v{}{}{}",
+                    env!("CARGO_PKG_VERSION"),
+                    if cfg!(target_arch = "wasm32") { "  YUSUFZAITUBE EDITION" } else { "" },
+                    match (crate::lowend::enabled(), cfg!(target_arch = "wasm32")) {
+                        (true, true) => "  LOW-END",
+                        (true, false) => "  LOW-END EDITION",
+                        _ => "",
+                    }
+                )));
             });
         });
 }

@@ -139,58 +139,8 @@ jobs:
           name: android
           path: hallways-*-android*.apk
 
-  # 🌐 The browser version (WebAssembly + WebGL2): a .zip with index.html at the top that any
-  # website can serve (YusufzaiTube plays it straight from the release).
-  web:
-    needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable
-          target: wasm32-unknown-unknown
-          cache: true
-      - name: Tools
-        run: |
-          v="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -m1 version | cut -d'"' -f2)"
-          cargo install wasm-bindgen-cli --version "$v" --locked
-          sudo apt-get update && sudo apt-get install -y zip
-          # binaryen 123 (Ubuntu's is too old: its wasm-opt breaks the game at startup)
-          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz | tar xz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/binaryen-version_123/bin" >> "$GITHUB_PATH"
-      - name: Build
-        run: |
-          web/build.sh "${{ needs.check.outputs.version }}"
-          web/build.sh "${{ needs.check.outputs.version }}" lowend
-      - name: Check the zips
-        run: |
-          for z in dist/*-web*.zip; do
-            unzip -l "$z" | grep -E " index.html$| hallways_bg.wasm$| hallways.js$"
-            # stored, so a website can serve each file straight out of the .zip
-            ! zipinfo "$z" | awk '{print $6}' | grep -qx defN
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web
-          path: dist/*-web*.zip
-
-  attach-apk:
-    needs: [check, android, publish]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: android
-          path: out
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ needs.check.outputs.version }}
-          files: out/*
-
   publish:
-    needs: [check, windows, linux, web]
+    needs: [check, windows, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -217,9 +167,6 @@ jobs:
             - **Android (phones/tablets, 64-bit, Android 9+):** `hallways-${{ needs.check.outputs.version }}-android.apk` (added a few minutes after the others). Download it on the phone, allow "install unknown apps" for your browser, and open it. Touch controls: left thumb walks, right thumb looks, buttons for USE / CROUCH / RUN / LIGHT / ITEM / MENU.
 
             Needs a graphics card with Vulkan (Linux/Android) or DirectX 12/Vulkan (Windows).
-
-            ### 🌐 Play in the browser
-            `hallways-${{ needs.check.outputs.version }}-web.zip` is the browser version (Chrome, Edge, Firefox or Safari with WebGL2; computers and phones). Put its files on any website and open `index.html` (it won't open straight from your computer's files; it needs a web server). `-web-lowend.zip` is the lighter one. Progress is saved in the browser.
 
             ## Your own music
             Drop a song into a folder in `assets/music/` (Windows: next to the exe; Linux: `/opt/hallways/assets/music/`).

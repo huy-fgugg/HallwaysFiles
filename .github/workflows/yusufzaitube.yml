@@ -1,0 +1,64 @@
+# 🌐 HALLWAYS: YusufzaiTube edition, the browser version only (no installers).
+# Released as v<version>-yusufzaitube with two files: hallways-VERSION-web.zip and the lighter
+# hallways-VERSION-web-lowend.zip. YusufzaiTube puts it on the site and plays it in the browser
+# (the YusufzaiTube-Game-Service app tells the site when it comes out).
+# Runs when started by hand, or on a push whose commit message contains "[yusufzaitube]".
+# The normal release (release.yml, "[release]") stays the installers for computers and phones.
+name: YusufzaiTube edition
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "claude/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[yusufzaitube]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          target: wasm32-unknown-unknown
+          cache: true
+      - name: Tools
+        run: |
+          v="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | grep -m1 version | cut -d'"' -f2)"
+          cargo install wasm-bindgen-cli --version "$v" --locked
+          sudo apt-get update && sudo apt-get install -y zip
+          # binaryen 123 (Ubuntu's is too old: its wasm-opt breaks the game at startup)
+          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-version_123/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          web/build.sh "${{ steps.v.outputs.version }}"
+          web/build.sh "${{ steps.v.outputs.version }}" lowend
+      - name: Check the zips
+        run: |
+          ls -l dist
+          for z in dist/*-web*.zip; do
+            unzip -l "$z" | grep -E " index.html$| hallways_bg.wasm$| hallways.js$"
+            # stored, so a website can serve each file straight out of the .zip
+            ! zipinfo "$z" | awk '{print $6}' | grep -qx defN
+          done
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}-yusufzaitube
+          name: HALLWAYS ${{ steps.v.outputs.version }} (YusufzaiTube edition)
+          target_commitish: ${{ github.sha }}
+          files: dist/*-web*.zip
+          body: |
+            Every door is numbered. Not every number is honest.
+
+            Ride the brass lift down into a hotel floor of a hundred numbered rooms. Search the drawers for Lumens and items, learn the warning signs of what lives in the halls, hide when the lights turn red, and find the last door. Every death teaches a rule; every run is a new floor.
+
+            Controls: WASD to walk, mouse to look, E to open and search, Shift to run, C to crouch, F for the flashlight, 1–3 to pick an item and Q to use it, Esc for the menu. On phones and tablets: left thumb walks, right thumb looks.
+
+            This is the YusufzaiTube edition: HALLWAYS in your browser (Chrome, Edge, Firefox or Safari with WebGL2). Your progress is saved. Weak computer or phone? Pick 🐢 Low-end before you press Play.
