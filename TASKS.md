@@ -131,6 +131,9 @@
 - [x] Fix: narrow Atrium halls were nearly blocked by columns
 - [x] Three more full-floor autopilot runs; the last one clean from the lift to Door 100
 
+## 1.3.3
+- [x] Browser loading screen: always shows how much has downloaded (and the total when the website says it), then "Starting the game…"; if the download stops for 45 s it says so, with a Reload button, instead of "Loading…" for ever
+
 ## 1.3.2
 - [x] YusufzaiTube leaderboards: played on YusufzaiTube, the browser version sends your farthest door, the times you've beaten the game and the Lumens you have now (each when it changes)
 

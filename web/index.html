@@ -121,23 +121,35 @@ document.addEventListener("hallways-score", (e) => {
 $("reload").onclick = () => location.reload();
 $("reloadlow").onclick = () => { params.set("graphics", "low"); location.search = params.toString(); };
 
-// the game's .wasm, with a progress bar while it downloads
+// the game's .wasm, with a progress bar while it downloads. If the download stops (no data for
+// a while), it says so, with a Reload button, instead of saying "Loading…" for ever.
+const STALL_MS = 45000;
+let loadProblem = ""; // (said instead of the browser's own message, which means little to people)
+const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
 async function fetchWasm(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Couldn't download the game (${res.status}).`);
-  const total = Number(res.headers.get("content-length")) || 0;
-  if (!res.body || !total) return res;
+  let stall;
+  const stalled = () => new Promise((_, no) => { clearTimeout(stall); stall = setTimeout(() => no(new Error((loadProblem = "The download stopped — your connection may have dropped. Press Reload to try again."))), STALL_MS); });
+  const res = await Promise.race([fetch(url), stalled()]);
+  if (!res.ok) { clearTimeout(stall); throw new Error((loadProblem = `Couldn't download the game (${res.status}). Press Reload to try again.`)); }
+  const total = Number(res.headers.get("content-length")) || Number(res.headers.get("x-file-size")) || 0;
+  if (!res.body) { clearTimeout(stall); return res; }
   let got = 0;
   const reader = res.body.getReader();
   const stream = new ReadableStream({
     async pull(ctrl) {
-      const { done, value } = await reader.read();
-      if (done) return ctrl.close();
+      const { done, value } = await Promise.race([reader.read(), stalled()]);
+      if (done) {
+        clearTimeout(stall);
+        $("bar").style.width = "100%";
+        $("loadtext").textContent = "Starting the game… (this can take a minute on slower computers)";
+        return ctrl.close();
+      }
       got += value.byteLength;
-      $("bar").style.width = `${Math.min(100, (got / total) * 100).toFixed(1)}%`;
-      $("loadtext").textContent = `Loading… ${(got / 1048576).toFixed(0)} / ${(total / 1048576).toFixed(0)} MB`;
+      $("bar").style.width = total ? `${Math.min(100, (got / total) * 100).toFixed(1)}%` : `${Math.min(95, got / 1048576).toFixed(1)}%`;
+      $("loadtext").textContent = total ? `Loading… ${mb(got)} / ${mb(total)} MB` : `Loading… ${mb(got)} MB`;
       ctrl.enqueue(value);
     },
+    cancel() { clearTimeout(stall); reader.cancel().catch(() => {}); },
   });
   return new Response(stream, { headers: { "content-type": "application/wasm" } });
 }
@@ -197,7 +209,11 @@ try {
   // Bevy's window loop takes over the page by throwing this on purpose; it isn't a crash.
   if (!String(e?.message || e).includes("Using exceptions for control flow")) {
     console.error(e);
-    crash(e?.message || e);
+    if (loadProblem) {
+      crash();
+      $("crashtext").textContent = loadProblem;
+      $("reloadlow").hidden = true;
+    } else crash(e?.message || e);
   }
 }
 </script>

@@ -3009,7 +3009,7 @@ dependencies = [
 
 [[package]]
 name = "hallways"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "bevy",
  "console_error_panic_hook",
